@@ -1,0 +1,80 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+
+interface ProjectLoadingScreenProps {
+  onDone: () => void;
+  projectName?: string;
+}
+
+export default function ProjectLoadingScreen({ onDone }: ProjectLoadingScreenProps) {
+  const [progress, setProgress] = useState(10);
+  const [fadingOut, setFadingOut] = useState(false);
+
+  useEffect(() => {
+    // Smooth progress animation over ~900ms
+    const timer1 = setTimeout(() => setProgress(45), 150);
+    const timer2 = setTimeout(() => setProgress(80), 450);
+    const timer3 = setTimeout(() => setProgress(100), 750);
+    const timerFade = setTimeout(() => setFadingOut(true), 900);
+    const timerDone = setTimeout(() => onDone(), 1250);
+
+    return () => {
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+      clearTimeout(timer3);
+      clearTimeout(timerFade);
+      clearTimeout(timerDone);
+    };
+  }, [onDone]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#111111] select-none"
+      style={{
+        opacity: fadingOut ? 0 : 1,
+        transition: "opacity 0.35s cubic-bezier(0.4, 0, 0.2, 1)",
+        pointerEvents: fadingOut ? "none" : "all",
+      }}
+    >
+      <div className="flex flex-col items-center justify-center">
+        {/* Helix official logo with smooth rotating animation */}
+        <div className="w-12 h-12 flex items-center justify-center mb-5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/helixsvg.svg"
+            alt="Helix"
+            className="w-10 h-10 object-contain drop-shadow-[0_0_14px_rgba(255,255,255,0.12)]"
+            style={{
+              animation: "helixSpin 2.6s linear infinite",
+            }}
+          />
+        </div>
+
+        {/* Thin subtle horizontal progress bar */}
+        <div className="w-56 h-[1.5px] bg-[#222222] rounded-full overflow-hidden relative">
+          <div
+            className="h-full bg-gradient-to-r from-transparent via-zinc-400 to-white rounded-full transition-all duration-300 ease-out"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+
+        {/* "Loading..." text */}
+        <p className="mt-3 text-[11px] font-normal text-zinc-500 tracking-wider">
+          Loading...
+        </p>
+      </div>
+
+      <style>{`
+        @keyframes helixSpin {
+          from {
+            transform: rotate(0deg);
+          }
+          to {
+            transform: rotate(360deg);
+          }
+        }
+      `}</style>
+    </div>
+  );
+}

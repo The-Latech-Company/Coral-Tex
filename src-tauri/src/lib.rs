@@ -9,6 +9,7 @@ pub struct CompileResult {
     pub success: bool,
     pub pdf_base64: Option<String>,
     pub thumb_base64: Option<String>,
+    pub pages_base64: Option<Vec<String>>,
     pub logs: String,
     pub error_message: Option<String>,
     pub error_line: Option<u32>,
@@ -49,7 +50,21 @@ fn check_latex_engines() -> EngineStatus {
 }
 
 #[tauri::command]
-fn compile_latex(
+async fn compile_latex(
+    project_id: String,
+    code: String,
+    files: Option<HashMap<String, String>>,
+    engine: Option<String>,
+    root_file: Option<String>,
+) -> Result<CompileResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        compile_latex_inner(project_id, code, files, engine, root_file)
+    })
+    .await
+    .map_err(|e| format!("Compiler thread error: {}", e))?
+}
+
+fn compile_latex_inner(
     project_id: String,
     code: String,
     files: Option<HashMap<String, String>>,
@@ -57,7 +72,31 @@ fn compile_latex(
     root_file: Option<String>,
 ) -> Result<CompileResult, String> {
     let chosen_engine = engine.unwrap_or_else(|| "pdflatex".to_string());
-    let chosen_root = root_file.unwrap_or_else(|| "main.tex".to_string());
+    let mut chosen_root = root_file.unwrap_or_else(|| "main.tex".to_string());
+
+    // Defensive safeguard: Ensure chosen_root is strictly a .tex file
+    if !chosen_root.to_lowercase().ends_with(".tex") {
+        if let Some(ref map) = files {
+            if let Some((tex_name, _)) = map.iter().find(|(k, v)| {
+                k.to_lowercase().ends_with(".tex")
+                    && v.contains("\\documentclass")
+                    && v.contains("\\begin{document}")
+            }) {
+                chosen_root = tex_name.clone();
+            } else if let Some((tex_name, _)) = map.iter().find(|(k, v)| {
+                k.to_lowercase().ends_with(".tex") && v.contains("\\documentclass")
+            }) {
+                chosen_root = tex_name.clone();
+            } else if let Some((tex_name, _)) = map.iter().find(|(k, _)| k.to_lowercase().ends_with(".tex")) {
+                chosen_root = tex_name.clone();
+            } else {
+                chosen_root = "main.tex".to_string();
+            }
+        } else {
+            chosen_root = "main.tex".to_string();
+        }
+    }
+
     let stem = std::path::Path::new(&chosen_root)
         .file_stem()
         .and_then(|s| s.to_str())
@@ -88,7 +127,7 @@ fn compile_latex(
     };
 
     // Write all project files if provided
-    if let Some(file_map) = files {
+    if let Some(file_map) = files.as_ref() {
         for (filename, content) in file_map {
             if is_build_artifact(&filename) {
                 continue;
@@ -118,56 +157,44 @@ fn compile_latex(
     if let Some(parent) = tex_file.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    fs::write(&tex_file, code).map_err(|e| format!("Failed to write {}: {}", chosen_root, e))?;
-
-    // Remove any stale or corrupt compiler artifacts from previous runs
-    let stale_exts = [
-        "aux",
-        "out",
-        "log",
-        "toc",
-        "lof",
-        "lot",
-        "fls",
-        "fdb_latexmk",
-        "synctex",
-        "synctex.gz",
-        "nav",
-        "snm",
-        "vrb",
-    ];
-    for ext in &stale_exts {
-        let p = work_dir.join(format!("{}.{}", stem, ext));
-        if p.exists() {
-            let _ = fs::remove_file(p);
+    let final_code = if code.trim().is_empty() {
+        if let Some(ref map) = files {
+            map.get(&chosen_root).cloned().unwrap_or(code)
+        } else {
+            code
         }
-        let p_main = work_dir.join(format!("main.{}", ext));
-        if p_main.exists() {
-            let _ = fs::remove_file(p_main);
+    } else {
+        code
+    };
+    fs::write(&tex_file, final_code).map_err(|e| format!("Failed to write {}: {}", chosen_root, e))?;
+
+    // Helper closure to invoke the chosen LaTeX compiler engine
+    let run_latex = |engine: &str, file: &str, dir: &std::path::Path| -> Result<std::process::Output, std::io::Error> {
+        let mut cmd = Command::new(engine);
+        cmd.arg("-file-line-error")
+            .arg("-interaction=nonstopmode")
+            .arg("-halt-on-error")
+            .arg(file)
+            .current_dir(dir);
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
         }
-    }
+        cmd.output()
+    };
 
-    let mut cmd = Command::new(&chosen_engine);
-    cmd.arg("-file-line-error")
-        .arg("-interaction=nonstopmode")
-        .arg("-halt-on-error")
-        .arg(&chosen_root)
-        .current_dir(&work_dir);
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let output = match cmd.output() {
+    // First compiler pass
+    let mut output = match run_latex(&chosen_engine, &chosen_root, &work_dir) {
         Ok(out) => out,
         Err(err) => {
             return Ok(CompileResult {
                 success: false,
                 pdf_base64: None,
                 thumb_base64: None,
+                pages_base64: None,
                 logs: format!(
                     "Failed to execute '{}': {}. Ensure MiKTeX or TeX Live is installed and available on your PATH.",
                     chosen_engine, err
@@ -178,8 +205,80 @@ fn compile_latex(
         }
     };
 
-    let stdout_str = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr_str = String::from_utf8_lossy(&output.stderr).to_string();
+    let mut stdout_str = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut stderr_str = String::from_utf8_lossy(&output.stderr).to_string();
+
+    // Citation & Cross-Reference Multi-Pass Resolution
+    // LaTeX requires running bibtex/biber and subsequent passes to replace [?] with real numbers
+    if output.status.success() {
+        let aux_path = work_dir.join(format!("{}.aux", stem));
+        let bcf_path = work_dir.join(format!("{}.bcf", stem));
+        let mut ran_bib = false;
+
+        if bcf_path.exists() {
+            // Document uses biblatex with biber
+            let mut biber_cmd = Command::new("biber");
+            biber_cmd.arg(&stem).current_dir(&work_dir);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                biber_cmd.creation_flags(0x08000000);
+            }
+            if let Ok(biber_out) = biber_cmd.output() {
+                if biber_out.status.success() {
+                    ran_bib = true;
+                }
+            }
+        } else if aux_path.exists() {
+            if let Ok(aux_content) = fs::read_to_string(&aux_path) {
+                // If document references an external .bib file, run bibtex
+                if aux_content.contains("\\bibdata{") {
+                    let mut bib_cmd = Command::new("bibtex");
+                    bib_cmd.arg(&stem).current_dir(&work_dir);
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::process::CommandExt;
+                        bib_cmd.creation_flags(0x08000000);
+                    }
+                    if let Ok(bib_out) = bib_cmd.output() {
+                        if bib_out.status.success() {
+                            ran_bib = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check if another pass is required to resolve citations or cross-references
+        let combined_first = format!("{}\n{}", stdout_str, stderr_str);
+        let needs_rerun = ran_bib
+            || combined_first.contains("Rerun to get cross-references right")
+            || combined_first.contains("Citation")
+            || combined_first.contains("undefined")
+            || combined_first.contains("Label(s) may have changed");
+
+        if needs_rerun {
+            // Second pass: resolves \cite, \ref, and Table of Contents
+            if let Ok(out2) = run_latex(&chosen_engine, &chosen_root, &work_dir) {
+                if out2.status.success() {
+                    stdout_str = String::from_utf8_lossy(&out2.stdout).to_string();
+                    stderr_str = String::from_utf8_lossy(&out2.stderr).to_string();
+                    output = out2;
+
+                    // If bibtex was executed, run third pass to finalize citation callouts
+                    if ran_bib {
+                        if let Ok(out3) = run_latex(&chosen_engine, &chosen_root, &work_dir) {
+                            if out3.status.success() {
+                                stdout_str = String::from_utf8_lossy(&out3.stdout).to_string();
+                                stderr_str = String::from_utf8_lossy(&out3.stderr).to_string();
+                                output = out3;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let combined_logs = format!("{}\n{}", stdout_str, stderr_str);
 
     // Extract error line number if available (e.g., "./main.tex:21: Undefined control sequence" or "l.21")
@@ -219,34 +318,61 @@ fn compile_latex(
     };
 
     if target_pdf.exists() {
-        // Generate rendered PNG thumbnail via pdftoppm if available
-        let thumb_file = work_dir.join("thumb-1.png");
-        let mut thumb_cmd = Command::new("pdftoppm");
-        thumb_cmd
+        // Clean any old page and thumbnail images from previous compiles
+        if let Ok(read_dir) = fs::read_dir(&work_dir) {
+            for entry in read_dir.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if (name.starts_with("page-") || name.starts_with("thumb-")) && name.ends_with(".png") {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+
+        // Render preview pages at 120 DPI for responsive, high-speed preview
+        let mut ppm_cmd = Command::new("pdftoppm");
+        ppm_cmd
             .arg("-png")
+            .arg("-r")
+            .arg("120")
             .arg("-f")
             .arg("1")
             .arg("-l")
-            .arg("1")
-            .arg("-scale-to")
-            .arg("320")
+            .arg("20")
             .arg(&target_pdf)
-            .arg("thumb")
+            .arg("page")
             .current_dir(&work_dir);
 
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x08000000;
-            thumb_cmd.creation_flags(CREATE_NO_WINDOW);
+            ppm_cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let _ = thumb_cmd.output();
+        let _ = ppm_cmd.output();
 
-        let thumb_base64 = if thumb_file.exists() {
-            fs::read(&thumb_file).ok().map(|b| base64::engine::general_purpose::STANDARD.encode(&b))
-        } else {
-            None
-        };
+        // Collect all generated page images dynamically by sorting page numbers
+        let mut page_files: Vec<(u32, std::path::PathBuf)> = Vec::new();
+        if let Ok(read_dir) = fs::read_dir(&work_dir) {
+            for entry in read_dir.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with("page-") && name.ends_with(".png") {
+                    let num_str = &name[5..name.len() - 4];
+                    if let Ok(n) = num_str.parse::<u32>() {
+                        page_files.push((n, entry.path()));
+                    }
+                }
+            }
+        }
+        page_files.sort_by_key(|(n, _)| *n);
+
+        let mut page_images = Vec::new();
+        for (_, path) in page_files.into_iter().take(25) {
+            if let Ok(bytes) = fs::read(&path) {
+                page_images.push(base64::engine::general_purpose::STANDARD.encode(&bytes));
+            }
+        }
+
+        let thumb_base64 = page_images.first().cloned();
 
         match fs::read(&target_pdf) {
             Ok(bytes) => {
@@ -255,6 +381,7 @@ fn compile_latex(
                     success: output.status.success(),
                     pdf_base64: Some(encoded),
                     thumb_base64,
+                    pages_base64: if page_images.is_empty() { None } else { Some(page_images) },
                     logs: combined_logs,
                     error_message: if output.status.success() {
                         None
@@ -268,6 +395,7 @@ fn compile_latex(
                 success: false,
                 pdf_base64: None,
                 thumb_base64: None,
+                pages_base64: None,
                 logs: format!("{}\nCould not read output PDF: {}", combined_logs, e),
                 error_message: Some("Failed to read compiled PDF".to_string()),
                 error_line: None,
@@ -278,6 +406,7 @@ fn compile_latex(
             success: false,
             pdf_base64: None,
             thumb_base64: None,
+            pages_base64: None,
             logs: combined_logs,
             error_message: detected_msg.or_else(|| Some("No PDF produced. Check compiler log for details.".to_string())),
             error_line: detected_line,

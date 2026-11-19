@@ -22,11 +22,28 @@ import {
   FolderOpen,
   Grid,
   AlertTriangle,
+  AlertCircle,
   Terminal,
   X,
   Trash2,
-  Sparkles,
+  ArrowLeft,
+  Copy,
+  CornerDownLeft,
+  SlidersHorizontal,
+  MessageSquare,
+  ExternalLink,
 } from "lucide-react";
+import AiSettingsDialog from "./AiSettingsDialog";
+import TreeView from "./TreeView";
+import {
+  AiSettings,
+  ChatMessage,
+  getAiSettings,
+  getActiveApiKey,
+  getActiveModel,
+  executeAiCompletion,
+  extractLatexSnippet,
+} from "@/lib/ai";
 
 interface Project {
   id: string;
@@ -40,6 +57,7 @@ interface CompileResult {
   success: boolean;
   pdf_base64?: string;
   thumb_base64?: string;
+  pages_base64?: string[];
   logs: string;
   error_message?: string;
   error_line?: number;
@@ -67,7 +85,8 @@ function buildFileTree(files: ProjectFile[]): FileTreeNode[] {
   const root: FileTreeNode[] = [];
 
   for (const file of files) {
-    const parts = file.name.split("/").filter(Boolean);
+    const normalizedName = file.name.replace(/\\/g, "/");
+    const parts = normalizedName.split("/").filter(Boolean);
     let currentLevel = root;
     let currentPath = "";
 
@@ -91,9 +110,9 @@ function buildFileTree(files: ProjectFile[]): FileTreeNode[] {
       } else {
         currentLevel.push({
           name: part,
-          fullPath: file.name,
+          fullPath: normalizedName,
           isFolder: false,
-          file,
+          file: { ...file, name: normalizedName },
         });
       }
     }
@@ -119,6 +138,139 @@ function buildFileTree(files: ProjectFile[]): FileTreeNode[] {
   }
 
   return sortNodes(root, true);
+}
+
+interface OutlineItem {
+  id: string;
+  level: number;
+  kind: "part" | "chapter" | "section" | "subsection" | "subsubsection" | "paragraph";
+  title: string;
+  rawTitle: string;
+  fileName: string;
+  lineIndex: number;
+}
+
+function cleanLatexHeading(text: string): string {
+  if (!text) return "";
+  let s = text.trim();
+
+  // Strip comments
+  s = s.replace(/%.*$/gm, "");
+
+  // Strip citations, labels, and references
+  s = s.replace(/\\label\{[^}]*\}/g, "");
+  s = s.replace(/\\cite[a-z]*\{[^}]*\}/gi, "");
+  s = s.replace(/\\ref\{[^}]*\}/g, "");
+  s = s.replace(/\\pageref\{[^}]*\}/g, "");
+
+  // Unwrap common styling commands repeatedly to handle nesting
+  const styleCommands = [
+    "textbf", "textit", "textsc", "textsf", "texttt", "textup",
+    "emph", "underline", "text", "mathrm", "mathbf", "mathit",
+    "boldsymbol", "mathcal", "mathbb"
+  ];
+  for (let iter = 0; iter < 4; iter++) {
+    for (const cmd of styleCommands) {
+      const regex = new RegExp(`\\\\${cmd}\\s*\\{([^{}]*)\\}`, "g");
+      s = s.replace(regex, "$1");
+    }
+  }
+
+  // Fallback for remaining single-argument macros: \cmd{content}
+  s = s.replace(/\\[a-zA-Z]+\s*\{([^{}]*)\}/g, "$1");
+
+  // Inline math mode: $E=mc^2$ -> E=mc^2, \(x\) -> x
+  s = s.replace(/\$([^$]+)\$/g, "$1");
+  s = s.replace(/\\\((.*?)\\\)/g, "$1");
+
+  // Escaped characters: \%, \&, \_, \$, \#, \{, \}
+  s = s.replace(/\\([%&_#${}])/g, "$1");
+
+  // Line breaks & formatting spacing: \\, \newline, ~, \quad, \qquad
+  s = s.replace(/\\\\/g, " ");
+  s = s.replace(/\\newline/g, " ");
+  s = s.replace(/~/g, " ");
+  s = s.replace(/\\[,;:!]/g, " ");
+  s = s.replace(/\\[a-zA-Z]+/g, "");
+
+  // Remove stray unclosed braces
+  s = s.replace(/[{}]/g, "");
+
+  // Collapse whitespace
+  return s.replace(/\s+/g, " ").trim();
+}
+
+function parseFileHeadings(content: string, fileName: string): OutlineItem[] {
+  const items: OutlineItem[] = [];
+  const lines = content.split("\n");
+  const headingRegex = /\\(part|chapter|section|subsection|subsubsection|paragraph)\*?\s*\{/g;
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    if (line.trim().startsWith("%")) continue;
+
+    headingRegex.lastIndex = 0;
+    let match;
+    while ((match = headingRegex.exec(line)) !== null) {
+      const kind = match[1] as OutlineItem["kind"];
+      const openBraceIdx = match.index + match[0].length - 1;
+
+      // Extract balanced braces from openBraceIdx
+      let depth = 1;
+      let rawArg = "";
+      let foundEnd = false;
+      let curLineIdx = lineIdx;
+      let charIdx = openBraceIdx + 1;
+
+      while (curLineIdx < lines.length && !foundEnd) {
+        const curLine = lines[curLineIdx];
+        while (charIdx < curLine.length) {
+          const char = curLine[charIdx];
+          const isEscaped = charIdx > 0 && curLine[charIdx - 1] === "\\";
+          if (!isEscaped) {
+            if (char === "{") depth++;
+            else if (char === "}") {
+              depth--;
+              if (depth === 0) {
+                foundEnd = true;
+                break;
+              }
+            }
+          }
+          rawArg += char;
+          charIdx++;
+        }
+        if (!foundEnd) {
+          rawArg += " ";
+          curLineIdx++;
+          charIdx = 0;
+        }
+      }
+
+      const clean = cleanLatexHeading(rawArg);
+      if (clean) {
+        let level = 2;
+        if (kind === "part") level = 0;
+        else if (kind === "chapter") level = 1;
+        else if (kind === "section") level = 2;
+        else if (kind === "subsection") level = 3;
+        else if (kind === "subsubsection") level = 4;
+        else if (kind === "paragraph") level = 5;
+
+        items.push({
+          id: `${fileName}_${lineIdx}_${items.length}`,
+          level,
+          kind,
+          title: clean,
+          rawTitle: rawArg.trim(),
+          fileName,
+          lineIndex: lineIdx,
+        });
+      }
+    }
+  }
+
+  return items;
 }
 
 // Sidebar toggle icon
@@ -189,6 +341,90 @@ Press \\textbf{Ctrl+S} or click \\textbf{Compiled} to build your PDF document.
 
 \\end{document}`;
 
+// Helper: Safely discovers the true .tex root document (never picking .bst, .cls, .bib, or commented headers)
+function findRootTexDocument(
+  files: ProjectFile[],
+  preferredName?: string
+): ProjectFile | null {
+  if (!files || files.length === 0) return null;
+
+  // STRICT: Only .tex files can ever be a LaTeX compilation root
+  const texFiles = files.filter((f) => f.name.toLowerCase().endsWith(".tex"));
+  if (texFiles.length === 0) return null;
+
+  const hasDocClass = (f: ProjectFile) => {
+    const lines = f.content.split("\n");
+    return lines.some((line) => {
+      const trimmed = line.trim();
+      return !trimmed.startsWith("%") && trimmed.includes("\\documentclass");
+    });
+  };
+
+  const hasBeginDoc = (f: ProjectFile) => {
+    const lines = f.content.split("\n");
+    return lines.some((line) => {
+      const trimmed = line.trim();
+      return !trimmed.startsWith("%") && trimmed.includes("\\begin{document}");
+    });
+  };
+
+  // 1. If preferredName is given, is a .tex file, and has documentclass
+  if (preferredName && preferredName.toLowerCase().endsWith(".tex")) {
+    const preferred = texFiles.find(
+      (f) => f.name.toLowerCase() === preferredName.toLowerCase()
+    );
+    if (preferred && hasDocClass(preferred) && hasBeginDoc(preferred)) {
+      return preferred;
+    }
+  }
+
+  // 2. Full document: has BOTH \documentclass and \begin{document}
+  const fullRoots = texFiles.filter((f) => hasDocClass(f) && hasBeginDoc(f));
+  if (fullRoots.length > 0) {
+    const mainMatch = fullRoots.find(
+      (f) =>
+        f.name.toLowerCase() === "main.tex" ||
+        f.name.toLowerCase().endsWith("/main.tex")
+    );
+    if (mainMatch) return mainMatch;
+
+    const topLevel = fullRoots.find((f) => !f.name.includes("/"));
+    if (topLevel) return topLevel;
+
+    return fullRoots[0];
+  }
+
+  // 3. Document has \documentclass
+  const docClassRoots = texFiles.filter((f) => hasDocClass(f));
+  if (docClassRoots.length > 0) {
+    const mainMatch = docClassRoots.find(
+      (f) =>
+        f.name.toLowerCase() === "main.tex" ||
+        f.name.toLowerCase().endsWith("/main.tex")
+    );
+    if (mainMatch) return mainMatch;
+
+    const topLevel = docClassRoots.find((f) => !f.name.includes("/"));
+    if (topLevel) return topLevel;
+
+    return docClassRoots[0];
+  }
+
+  // 4. Look for main.tex
+  const mainTex = texFiles.find(
+    (f) =>
+      f.name.toLowerCase() === "main.tex" ||
+      f.name.toLowerCase().endsWith("/main.tex")
+  );
+  if (mainTex) return mainTex;
+
+  // 5. Any top-level .tex file
+  const topLevel = texFiles.find((f) => !f.name.includes("/"));
+  if (topLevel) return topLevel;
+
+  return texFiles[0];
+}
+
 export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [activeTab, setActiveTab] = useState<"files" | "chats">("files");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -199,22 +435,49 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     "idle" | "compiling" | "success" | "error"
   >("idle");
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfPages, setPdfPages] = useState<string[]>([]);
   const [compileLogs, setCompileLogs] = useState<string>("");
   const [showLogDrawer, setShowLogDrawer] = useState<boolean>(false);
   const [showToolsModal, setShowToolsModal] = useState<boolean>(false);
   const [errorLine, setErrorLine] = useState<number | null>(null);
-  const [selectedEngine, setSelectedEngine] = useState<string>("pdflatex");
+  const [selectedEngine, setSelectedEngine] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("helix_default_engine");
+      if (saved) return saved;
+    }
+    return "pdflatex";
+  });
+  const [editorFontSize, setEditorFontSize] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("helix_editor_font_size");
+      if (saved) return Number(saved) || 13;
+    }
+    return 13;
+  });
+  const [editorWordWrap, setEditorWordWrap] = useState<"on" | "off">(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("helix_editor_word_wrap");
+      if (saved === "false") return "off";
+    }
+    return "on";
+  });
   const [zoomLevel, setZoomLevel] = useState<number>(100);
+
+  // AI Assistant states
+  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
+  const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [aiResponse, setAiResponse] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiCopied, setAiCopied] = useState(false);
+  const [aiSettings, setAiSettings] = useState<AiSettings>(() => getAiSettings());
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [activeOverlayMessage, setActiveOverlayMessage] = useState<ChatMessage | null>(null);
 
   // File management
   const storageKey = `helix_project_files_${project.id}`;
-  const [files, setFiles] = useState<ProjectFile[]>([
-    {
-      name: "main.tex",
-      content: DEFAULT_MAIN_TEX(project.title),
-    },
-  ]);
-  const [activeFileName, setActiveFileName] = useState<string>("main.tex");
+  const [files, setFiles] = useState<ProjectFile[]>([]);
+  const [isFilesLoaded, setIsFilesLoaded] = useState(false);
+  const [activeFileName, setActiveFileName] = useState<string>("");
   const [isCreatingFile, setIsCreatingFile] = useState(false);
   const [isSearchingFiles, setIsSearchingFiles] = useState(false);
   const [newFileNameInput, setNewFileNameInput] = useState("");
@@ -226,6 +489,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     let isCancelled = false;
     idbGet<ProjectFile[]>(storageKey).then((savedFiles) => {
       if (isCancelled) return;
+      let initialList: ProjectFile[] = [];
       if (savedFiles && savedFiles.length > 0) {
         // Sanitize out junk/keep files and ensure unique names
         const seen = new Set<string>();
@@ -269,8 +533,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           while (seen.has(uniqueName.toLowerCase())) {
             const parts = name.split(".");
             if (parts.length > 1) {
-              const ext = parts.pop();
-              uniqueName = `${parts.join(".")}_${counter}.${ext}`;
+              const fileExt = parts.pop();
+              uniqueName = `${parts.join(".")}_${counter}.${fileExt}`;
             } else {
               uniqueName = `${name}_${counter}`;
             }
@@ -327,28 +591,59 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           }
         }
 
-        setFiles(finalFiles);
+        initialList = finalFiles;
 
         // Update IndexedDB if any cleanup or self-healing occurred
         if (finalFiles.length !== savedFiles.length || healed) {
           idbSet(storageKey, finalFiles);
         }
+      } else {
+        // Completely new empty project
+        initialList = [
+          {
+            name: "main.tex",
+            content: DEFAULT_MAIN_TEX(project.title),
+          },
+        ];
+      }
 
-        if (!finalFiles.some((f) => f.name === activeFileName)) {
-          const defaultEntry =
-            finalFiles.find((f) => f.content.includes("\\documentclass")) ||
-            finalFiles.find((f) => f.name.toLowerCase() === "main.tex") ||
-            finalFiles.find((f) => f.name.endsWith(".tex") && !f.name.includes("/")) ||
-            finalFiles.find((f) => f.name.endsWith(".tex")) ||
-            finalFiles[0];
-          setActiveFileName(defaultEntry ? defaultEntry.name : finalFiles[0].name);
-        }
+      setFiles(initialList);
+      setIsFilesLoaded(true);
+
+      const defaultEntry = findRootTexDocument(initialList) || initialList[0];
+      if (defaultEntry) {
+        setActiveFileName(defaultEntry.name);
+      }
+
+      // Recompile with the actual loaded project files!
+      handleRecompile(initialList);
+    });
+
+    idbGet<string[]>(`helix_project_pages_${project.id}`).then((savedPages) => {
+      if (!isCancelled && savedPages && savedPages.length > 0) {
+        setPdfPages(savedPages);
       }
     });
 
     idbGet<string>(`helix_project_pdf_${project.id}`).then((savedPdf) => {
       if (!isCancelled && savedPdf) {
-        setPdfUrl(savedPdf);
+        try {
+          const binaryString = atob(savedPdf);
+          const bytes = new Uint8Array(binaryString.length);
+          for (let i = 0; i < binaryString.length; i++) {
+            bytes[i] = binaryString.charCodeAt(i);
+          }
+          const blob = new Blob([bytes], { type: "application/pdf" });
+          setPdfUrl(URL.createObjectURL(blob));
+        } catch {
+          setPdfUrl(savedPdf.startsWith("data:") ? savedPdf : `data:application/pdf;base64,${savedPdf}`);
+        }
+      }
+    });
+
+    idbGet<ChatMessage[]>(`helix_project_chats_${project.id}`).then((savedChats) => {
+      if (!isCancelled && savedChats && Array.isArray(savedChats)) {
+        setChatMessages(savedChats);
       }
     });
 
@@ -356,6 +651,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       isCancelled = true;
     };
   }, [storageKey, project.id]);
+
+  const saveChatMessages = (newChats: ChatMessage[]) => {
+    setChatMessages(newChats);
+    idbSet(`helix_project_chats_${project.id}`, newChats);
+  };
 
   // Monaco editor instance refs
   const editorRef = useRef<any>(null);
@@ -403,8 +703,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   };
 
   // Request delete file confirmation
-  const requestDeleteFile = (fileName: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const requestDeleteFile = (fileName: string, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
     if (fileName === "main.tex") return;
     setFileToDelete(fileName);
   };
@@ -417,34 +717,91 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     setFiles(nextFiles);
     idbSet(storageKey, nextFiles);
     if (activeFileName === target) {
-      setActiveFileName("main.tex");
+      setActiveFileName(nextFiles[0]?.name || "");
     }
     setFileToDelete(null);
   };
 
-  // Dynamic outline parsing
-  const mainFile = files.find((f) => f.name === "main.tex") || files[0];
+  // Dynamic multi-file outline parsing in true document order
   const outlineItems = React.useMemo(() => {
-    const items: { level: number; title: string; lineIndex: number }[] = [];
-    const mainLines = (mainFile ? mainFile.content : latexCode).split("\n");
-    mainLines.forEach((line, idx) => {
-      const secMatch = line.match(/\\section\*?\{([^}]+)\}/);
-      if (secMatch) {
-        items.push({ level: 1, title: secMatch[1], lineIndex: idx });
-        return;
+    if (!files || files.length === 0) return [];
+
+    const rootDoc = findRootTexDocument(files, activeFileName) || files[0];
+    if (!rootDoc) return [];
+
+    const getFileContent = (file: ProjectFile) =>
+      file.name === activeFileName ? latexCode : file.content;
+
+    const allItems: OutlineItem[] = [];
+    const visited = new Set<string>();
+
+    const scanFile = (file: ProjectFile) => {
+      const lower = file.name.toLowerCase();
+      if (visited.has(lower)) return;
+      visited.add(lower);
+
+      const content = getFileContent(file);
+      const lines = content.split("\n");
+
+      for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+        const line = lines[lineIdx];
+        if (line.trim().startsWith("%")) continue;
+
+        // Check for \include or \input to interleave included sections in correct document order
+        const incMatch = line.match(/\\(?:include|input)\{([^}]+)\}/);
+        if (incMatch) {
+          let refPath = incMatch[1].trim();
+          if (!refPath.endsWith(".tex")) refPath += ".tex";
+          const targetBase = refPath.split("/").pop()?.toLowerCase() || "";
+          const targetFile =
+            files.find((f) => f.name.toLowerCase() === refPath.toLowerCase()) ||
+            files.find((f) => f.name.toLowerCase().endsWith(targetBase));
+
+          if (targetFile) {
+            scanFile(targetFile);
+          }
+        }
+
+        // Parse any headings on this line
+        const lineItems = parseFileHeadings(line, file.name);
+        for (const item of lineItems) {
+          allItems.push({
+            ...item,
+            id: `${file.name}__L${lineIdx}__${allItems.length}`,
+            lineIndex: lineIdx,
+          });
+        }
       }
-      const subMatch = line.match(/\\subsection\*?\{([^}]+)\}/);
-      if (subMatch) {
-        items.push({ level: 2, title: subMatch[1], lineIndex: idx });
-        return;
+    };
+
+    scanFile(rootDoc);
+
+    // If there are standalone .tex files not referenced from rootDoc
+    for (const f of files) {
+      const lower = f.name.toLowerCase();
+      if (f.name.endsWith(".tex") && !visited.has(lower)) {
+        visited.add(lower);
+        const fContent = getFileContent(f);
+        const fLines = fContent.split("\n");
+        for (let lineIdx = 0; lineIdx < fLines.length; lineIdx++) {
+          const line = fLines[lineIdx];
+          if (line.trim().startsWith("%")) continue;
+          const items = parseFileHeadings(line, f.name);
+          for (const item of items) {
+            allItems.push({
+              ...item,
+              id: `${f.name}__L${lineIdx}__${allItems.length}`,
+              lineIndex: lineIdx,
+            });
+          }
+        }
       }
-      const subsubMatch = line.match(/\\subsubsection\*?\{([^}]+)\}/);
-      if (subsubMatch) {
-        items.push({ level: 3, title: subsubMatch[1], lineIndex: idx });
-      }
-    });
-    return items;
-  }, [mainFile, latexCode]);
+    }
+
+    return allItems;
+  }, [files, activeFileName, latexCode]);
+
+  const mainFile = findRootTexDocument(files, activeFileName) || files[0];
 
   // Document metadata parsed for preview fallback
   const titleMatch = (mainFile ? mainFile.content : latexCode).match(/\\title\{([^}]+)\}/);
@@ -454,7 +811,12 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const docAuthor = authorMatch ? authorMatch[1] : "Author Name";
 
   // Compile LaTeX via Tauri Native Backend (MiKTeX/TeX Live)
-  const handleRecompile = async () => {
+  const handleRecompile = async (targetFiles?: ProjectFile[] | any) => {
+    const currentFiles = Array.isArray(targetFiles) ? targetFiles : files;
+    if (!currentFiles || currentFiles.length === 0) {
+      return;
+    }
+
     setIsCompiling(true);
     setCompileStatus("compiling");
     setErrorLine(null);
@@ -466,20 +828,23 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       if (isTauri) {
         const { invoke } = await import("@tauri-apps/api/core");
 
-        const rootDoc =
-          files.find((f) => f.content.includes("\\documentclass")) ||
-          files.find((f) => f.name.toLowerCase() === "main.tex") ||
-          files.find((f) => f.name.endsWith(".tex") && !f.name.includes("/")) ||
-          files.find((f) => f.name.endsWith(".tex")) ||
-          files[0];
+        const rootDoc = findRootTexDocument(currentFiles, activeFileName);
+        if (!rootDoc) {
+          setIsCompiling(false);
+          setCompileStatus("error");
+          setCompileLogs("Error: No valid .tex root document found in project.");
+          return;
+        }
 
-        const rootFileName = rootDoc ? rootDoc.name : "main.tex";
+        const rootFileName = rootDoc.name;
         const rootCode =
-          rootDoc?.name === activeFileName ? latexCode : (rootDoc ? rootDoc.content : latexCode);
+          rootDoc.name === activeFileName
+            ? (activeFile?.content || rootDoc.content)
+            : rootDoc.content;
 
         // Map files for compilation
         const fileMap: Record<string, string> = {};
-        files.forEach((f) => {
+        currentFiles.forEach((f) => {
           fileMap[f.name] = f.content;
           const base = f.name.split("/").pop();
           if (base && !fileMap[base]) {
@@ -488,9 +853,12 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         });
 
         // Scan ALL .tex files for referenced input/include and graphics
-        const allTex = files.filter((f) => f.name.endsWith(".tex"));
+        const allTex = currentFiles.filter((f) => f.name.endsWith(".tex"));
         for (const tex of allTex) {
-          const content = tex.name === activeFileName ? latexCode : tex.content;
+          const content =
+            tex.name === activeFileName
+              ? (activeFile?.content || tex.content)
+              : tex.content;
 
           // Resolve \input and \include
           const inputMatches = [...content.matchAll(/\\(?:input|include)\{([^}]+)\}/g)];
@@ -539,10 +907,25 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
         setCompileLogs(result.logs || "");
 
+        if (result.pages_base64 && result.pages_base64.length > 0) {
+          setPdfPages(result.pages_base64);
+          idbSet(`helix_project_pages_${project.id}`, result.pages_base64);
+        }
+
         if (result.pdf_base64) {
-          const dataUrl = `data:application/pdf;base64,${result.pdf_base64}`;
-          setPdfUrl(dataUrl);
-          idbSet(`helix_project_pdf_${project.id}`, dataUrl);
+          try {
+            const binaryString = atob(result.pdf_base64);
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) {
+              bytes[i] = binaryString.charCodeAt(i);
+            }
+            const blob = new Blob([bytes], { type: "application/pdf" });
+            const blobUrl = URL.createObjectURL(blob);
+            setPdfUrl(blobUrl);
+          } catch {
+            setPdfUrl(`data:application/pdf;base64,${result.pdf_base64}`);
+          }
+          idbSet(`helix_project_pdf_${project.id}`, result.pdf_base64);
         }
 
         if (result.thumb_base64) {
@@ -602,15 +985,25 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     }
   };
 
-  // Compile automatically once when project opens
-  useEffect(() => {
-    handleRecompile();
-  }, []);
+  // Jump to specific file and line from Outline
+  const jumpToOutlineItem = (item: OutlineItem) => {
+    if (activeFileName !== item.fileName) {
+      setActiveFileName(item.fileName);
+    }
+    setTimeout(() => {
+      if (!editorRef.current) return;
+      const oneBasedLine = item.lineIndex + 1;
+      editorRef.current.revealLineInCenter(oneBasedLine);
+      editorRef.current.setPosition({ lineNumber: oneBasedLine, column: 1 });
+      editorRef.current.focus();
+    }, 70);
+  };
 
   // Jump to specific line from Outline
   const jumpToLine = (targetLine: number) => {
-    if (activeFileName !== "main.tex") {
-      setActiveFileName("main.tex");
+    const targetDocName = mainFile ? mainFile.name : activeFileName;
+    if (targetDocName && activeFileName !== targetDocName) {
+      setActiveFileName(targetDocName);
     }
     setTimeout(() => {
       if (!editorRef.current) return;
@@ -635,28 +1028,147 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     document.body.removeChild(a);
   };
 
-  // AI assistant prompt execution
-  const handleAiPromptSubmit = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const prompt = chatPrompt.trim().toLowerCase();
-    if (!prompt) return;
+  // Check if editor has active text selection
+  const hasEditorSelection = () => {
+    if (!editorRef.current) return false;
+    const sel = editorRef.current.getSelection();
+    return sel && !sel.isEmpty();
+  };
 
-    let snippetToInsert = "";
-    if (prompt.includes("table")) {
-      snippetToInsert = `\n\\begin{table}[h!]\n\\centering\n\\begin{tabular}{|c|c|c|}\n\\hline\nItem & Quantity & Price \\\\\n\\hline\nAlpha & 10 & \\$100 \\\\\nBeta  & 20 & \\$200 \\\\\n\\hline\n\\end{tabular}\n\\caption{Sample Table}\n\\end{table}\n`;
-    } else if (prompt.includes("figure") || prompt.includes("image")) {
-      snippetToInsert = `\n\\begin{figure}[h!]\n\\centering\n% \\includegraphics[width=0.7\\linewidth]{figure.png}\n\\caption{Sample Figure Caption}\n\\label{fig:sample}\n\\end{figure}\n`;
-    } else if (prompt.includes("equation") || prompt.includes("math")) {
-      snippetToInsert = `\n\\begin{equation}\n  f(x) = \\sum_{n=0}^{\\infty} \\frac{f^{(n)}(a)}{n!} (x - a)^n\n\\end{equation}\n`;
-    } else if (prompt.includes("bib") || prompt.includes("cite")) {
-      snippetToInsert = `\n% Citation example\n\\cite{sample2026}\n\\bibliographystyle{plain}\n\\bibliography{references}\n`;
-    } else if (prompt.includes("abstract")) {
-      snippetToInsert = `\n\\begin{abstract}\nThis paper presents a modern typesetting approach using the Helix LaTeX environment.\n\\end{abstract}\n`;
-    } else {
-      snippetToInsert = `\n% [Helix AI]: ${chatPrompt}\n\\textbf{Note:} ${chatPrompt}\n`;
+  // Check if snippet contains preamble-level directives
+  const isPreambleApplicable = (snippet: string) => {
+    if (!latexCode.includes("\\begin{document}")) return false;
+    return /\\(title|author|usepackage|documentclass|geometry|newcommand|renewcommand|date|affil)\b/i.test(
+      snippet
+    );
+  };
+
+  // AI assistant prompt execution
+  const handleAiPromptSubmit = async (e?: React.FormEvent, customPrompt?: string) => {
+    if (e) e.preventDefault();
+    const promptText = (customPrompt ?? chatPrompt).trim();
+    if (!promptText) return;
+
+    // Check if API key is configured
+    const apiKey = getActiveApiKey(aiSettings);
+    if (!apiKey) {
+      setIsAiSettingsOpen(true);
+      return;
     }
 
+    setIsAiGenerating(true);
+    setAiError(null);
+    setAiResponse(null);
+
+    // Get selected text and context from editor
+    let selectedText = "";
     if (editorRef.current) {
+      const selection = editorRef.current.getSelection();
+      if (selection && !selection.isEmpty()) {
+        const model = editorRef.current.getModel();
+        if (model) {
+          selectedText = model.getValueInRange(selection);
+        }
+      }
+    }
+
+    // Append user message immediately to chat history
+    const userMsg: ChatMessage = {
+      id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      role: "user",
+      content: promptText,
+      timestamp: Date.now(),
+      fileName: activeFileName,
+    };
+    const nextChats = [...chatMessages, userMsg];
+    saveChatMessages(nextChats);
+    setActiveOverlayMessage(userMsg);
+    setChatPrompt("");
+
+    try {
+      const result = await executeAiCompletion({
+        userPrompt: promptText,
+        activeFileName,
+        selectedText,
+        contextCode: latexCode,
+        compilerLog: compileLogs, // Passes compiler errors/logs
+        chatHistory: nextChats,
+        settings: aiSettings,
+      });
+
+      const snippet = extractLatexSnippet(result);
+      const assistantMsg: ChatMessage = {
+        id: `asst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        role: "assistant",
+        content: result,
+        snippet: snippet !== result ? snippet : undefined,
+        timestamp: Date.now(),
+        fileName: activeFileName,
+      };
+
+      const finalChats = [...nextChats, assistantMsg];
+      saveChatMessages(finalChats);
+      setAiResponse(result);
+      setActiveOverlayMessage(assistantMsg);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAiError(msg);
+    } finally {
+      setIsAiGenerating(false);
+    }
+  };
+
+  const insertAiSnippetIntoEditor = (
+    rawText: string,
+    mode: "cursor" | "selection" | "preamble" | "body_end" = "cursor"
+  ) => {
+    const snippet = extractLatexSnippet(rawText);
+    const currentCode = editorRef.current ? editorRef.current.getValue() : latexCode;
+
+    if (mode === "preamble") {
+      const beginDocIdx = currentCode.indexOf("\\begin{document}");
+      if (beginDocIdx !== -1) {
+        const before = currentCode.slice(0, beginDocIdx);
+        const after = currentCode.slice(beginDocIdx);
+        const updated = `${before.trimEnd()}\n\n% Added by Helix AI\n${snippet}\n\n${after}`;
+        updateActiveContent(updated);
+        if (editorRef.current) {
+          editorRef.current.setValue(updated);
+        }
+        setAiResponse(null);
+        return;
+      }
+    } else if (mode === "body_end") {
+      const endDocIdx = currentCode.lastIndexOf("\\end{document}");
+      if (endDocIdx !== -1) {
+        const before = currentCode.slice(0, endDocIdx);
+        const after = currentCode.slice(endDocIdx);
+        const updated = `${before.trimEnd()}\n\n${snippet}\n\n${after}`;
+        updateActiveContent(updated);
+        if (editorRef.current) {
+          editorRef.current.setValue(updated);
+        }
+        setAiResponse(null);
+        return;
+      }
+    }
+
+    if (!editorRef.current) {
+      updateActiveContent(latexCode + "\n" + snippet);
+      setAiResponse(null);
+      return;
+    }
+
+    const selection = editorRef.current.getSelection();
+    if (mode === "selection" && selection && !selection.isEmpty()) {
+      editorRef.current.executeEdits("helix-ai", [
+        {
+          range: selection,
+          text: snippet,
+          forceMoveMarkers: true,
+        },
+      ]);
+    } else {
       const position = editorRef.current.getPosition();
       editorRef.current.executeEdits("helix-ai", [
         {
@@ -666,20 +1178,14 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             endLineNumber: position?.lineNumber || 1,
             endColumn: position?.column || 1,
           },
-          text: snippetToInsert,
+          text: `\n${snippet}\n`,
           forceMoveMarkers: true,
         },
       ]);
-      const updated = editorRef.current.getValue();
-      updateActiveContent(updated);
-    } else {
-      updateActiveContent(latexCode + snippetToInsert);
     }
-
-    setChatPrompt("");
-    setTimeout(() => {
-      handleRecompile();
-    }, 200);
+    const updated = editorRef.current.getValue();
+    updateActiveContent(updated);
+    setAiResponse(null);
   };
 
   // Configure Monaco Theme & Syntax Provider before mounting
@@ -749,15 +1255,6 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     editor.focus();
   };
 
-  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
-
-  const toggleFolder = (folderPath: string) => {
-    setOpenFolders((prev) => ({
-      ...prev,
-      [folderPath]: prev[folderPath] === undefined ? false : !prev[folderPath],
-    }));
-  };
-
   const filteredFiles = files.filter((f) =>
     f.name.toLowerCase().includes(fileFilter.toLowerCase())
   );
@@ -766,105 +1263,42 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     return buildFileTree(filteredFiles);
   }, [filteredFiles]);
 
-  const renderTree = (nodes: FileTreeNode[], depth = 0) => {
-    return nodes.map((node) => {
-      if (node.isFolder) {
-        const isOpen = openFolders[node.fullPath] !== false; // default open
-        return (
-          <div key={`folder-${node.fullPath}`} className="space-y-0.5">
-            <div
-              onClick={() => toggleFolder(node.fullPath)}
-              style={{ paddingLeft: `${depth * 10 + 6}px` }}
-              className="group flex items-center justify-between py-1.5 px-2 rounded-lg text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/5 cursor-pointer transition-colors select-none"
-            >
-              <div className="flex items-center gap-1.5 truncate">
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-zinc-500 transition-transform ${
-                    isOpen ? "" : "-rotate-90"
-                  }`}
-                />
-                {isOpen ? (
-                  <FolderOpen className="w-3.5 h-3.5 text-cyan-400/90 shrink-0" />
-                ) : (
-                  <Folder className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                )}
-                <span className="truncate tracking-tight text-[12px]">{node.name}</span>
-              </div>
-              <span className="text-[10px] text-zinc-500 font-mono opacity-60 group-hover:opacity-100">
-                {node.children?.length}
-              </span>
-            </div>
-
-            {isOpen && node.children && (
-              <div className="space-y-0.5 relative before:absolute before:left-[13px] before:top-0 before:bottom-1 before:w-px before:bg-white/5">
-                {renderTree(node.children, depth + 1)}
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      const isActive = node.fullPath === activeFileName;
-      return (
-        <div
-          key={`file-${node.fullPath}`}
-          onClick={() => setActiveFileName(node.fullPath)}
-          style={{ paddingLeft: `${depth * 10 + (depth > 0 ? 18 : 8)}px` }}
-          className={`group w-full flex items-center justify-between py-1.5 pr-2 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
-            isActive
-              ? "bg-[#242424] text-white"
-              : "text-zinc-400 hover:bg-white/5 hover:text-zinc-200"
-          }`}
-        >
-          <div className="flex items-center gap-2 truncate">
-            <FileCode
-              className={`w-3.5 h-3.5 shrink-0 ${
-                isActive ? "text-cyan-400" : "text-zinc-500"
-              }`}
-            />
-            <span className="truncate">{node.name}</span>
-          </div>
-
-          {node.fullPath !== "main.tex" && (
-            <button
-              onClick={(e) => requestDeleteFile(node.fullPath, e)}
-              title={`Delete ${node.name}`}
-              className="opacity-0 group-hover:opacity-100 hover:text-rose-400 transition-opacity p-0.5 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
-          )}
-        </div>
-      );
-    });
-  };
-
   return (
     <div className="flex flex-1 w-full h-full overflow-hidden bg-[#0d0d0d] text-zinc-100 select-none">
       {/* ── 1. Left Sidebar ── */}
       {sidebarOpen && (
         <aside className="w-64 flex flex-col justify-between py-3 px-3 bg-[#0d0d0d] shrink-0 border-r border-white/5">
           <div className="flex flex-col space-y-3">
-            {/* Top Header: Logo + Collapse Button */}
+            {/* Top Header: Logo + Collapse & Back Buttons */}
             <div className="flex items-center justify-between px-1.5 pt-0.5">
-              <button
-                onClick={onBack}
-                title="Back to Projects"
-                className="text-zinc-300 hover:text-white transition-colors cursor-pointer"
-              >
+              <div className="flex items-center gap-2">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/helixsvg.svg"
                   alt="Helix"
                   className="w-6 h-6 object-contain"
                 />
-              </button>
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="text-zinc-400 hover:text-zinc-200 transition-colors p-1 rounded hover:bg-white/5 cursor-pointer"
-              >
-                <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
-              </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {/* Round arrow Back to Projects button */}
+                <button
+                  onClick={onBack}
+                  title="Back to Projects"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+
+                {/* Sidebar Collapse Button */}
+                <button
+                  onClick={() => setSidebarOpen(false)}
+                  title="Collapse Sidebar"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
+                </button>
+              </div>
             </div>
 
             {/* Project Title Dropdown */}
@@ -897,38 +1331,56 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                       : "text-zinc-500 hover:text-zinc-300"
                   }`}
                 >
-                  Chats
+                  Chats {chatMessages.length > 0 && `(${chatMessages.length})`}
                 </button>
               </div>
 
               <div className="flex items-center gap-2 text-zinc-400">
-                <button
-                  onClick={() => setIsSearchingFiles(!isSearchingFiles)}
-                  title="Search files"
-                  className={`transition-colors cursor-pointer p-0.5 ${
-                    isSearchingFiles ? "text-white" : "hover:text-white"
-                  }`}
-                >
-                  <Search className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => {
-                    setActiveTab("files");
-                    setIsCreatingFile(true);
-                  }}
-                  title="New File"
-                  className={`transition-colors cursor-pointer p-0.5 ${
-                    isCreatingFile ? "text-white" : "hover:text-white"
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+                {activeTab === "files" ? (
+                  <>
+                    <button
+                      onClick={() => setIsSearchingFiles(!isSearchingFiles)}
+                      title="Search files"
+                      className={`transition-colors cursor-pointer p-0.5 ${
+                        isSearchingFiles ? "text-white" : "hover:text-white"
+                      }`}
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        setActiveTab("files");
+                        setIsCreatingFile(true);
+                      }}
+                      title="New File"
+                      className={`transition-colors cursor-pointer p-0.5 ${
+                        isCreatingFile ? "text-white" : "hover:text-white"
+                      }`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  chatMessages.length > 0 && (
+                    <button
+                      onClick={() => {
+                        if (confirm("Clear AI conversation history for this project?")) {
+                          saveChatMessages([]);
+                        }
+                      }}
+                      title="Clear chat history"
+                      className="transition-colors cursor-pointer p-0.5 text-zinc-500 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
-            {/* File List */}
+            {/* File List or Chat History */}
             {activeTab === "files" ? (
-              <div className="space-y-1 pt-1 max-h-[300px] overflow-y-auto">
+              <div className="space-y-1 pt-1 max-h-[340px] overflow-y-auto custom-scrollbar pr-1">
                 {/* Inline Search Bar */}
                 {isSearchingFiles && (
                   <div className="flex items-center gap-1.5 px-2.5 py-1 mb-1.5 rounded-lg bg-[#181818] border border-white/10 text-xs">
@@ -983,48 +1435,197 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   </div>
                 )}
 
-                {/* Hierarchical Folder & File Tree */}
-                {renderTree(treeNodes)}
+                {/* Modern Animated Tree View */}
+                <TreeView
+                  nodes={treeNodes}
+                  selectedId={activeFileName}
+                  onSelect={(path) => setActiveFileName(path)}
+                  onDelete={(path) => requestDeleteFile(path)}
+                />
               </div>
             ) : (
-              <div className="p-3 text-xs text-zinc-500 text-center">
-                <Sparkles className="w-5 h-5 mx-auto mb-2 text-zinc-600" />
-                No chat threads yet. Use the prompt bar below to ask LaTeX questions.
+              /* Chats History Tab */
+              <div className="space-y-3 pt-1 max-h-[340px] overflow-y-auto custom-scrollbar pr-1">
+                {chatMessages.length === 0 ? (
+                  <div className="py-6 px-3 text-center flex flex-col items-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/helixsvg.svg"
+                      alt="Helix"
+                      className="w-6 h-6 mx-auto mb-2 object-contain opacity-40"
+                    />
+                    <p className="text-xs text-zinc-300 font-medium">No conversation yet</p>
+                    <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
+                      Ask Helix AI to fix compiler errors, format equations, or generate tables.
+                    </p>
+                    <div className="flex flex-col gap-1.5 w-full mt-3">
+                      {compileStatus === "error" && (
+                        <button
+                          onClick={() => handleAiPromptSubmit(undefined, "Diagnose and fix the current compilation error in this document")}
+                          className="text-[11px] text-rose-300 bg-rose-950/30 hover:bg-rose-950/50 border border-rose-800/40 rounded-lg p-2 text-left transition-colors cursor-pointer"
+                        >
+                          ⚠️ Fix current compilation error
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleAiPromptSubmit(undefined, "Add a formal title, author, and date to the document preamble")}
+                        className="text-[11px] text-zinc-300 bg-white/5 hover:bg-white/10 border border-white/5 rounded-lg p-2 text-left transition-colors cursor-pointer"
+                      >
+                        ✍️ Add title and author to preamble
+                      </button>
+                      <button
+                        onClick={() => handleAiPromptSubmit(undefined, "Create a clean 3-column scientific table with sample data")}
+                        className="text-[11px] text-zinc-300 bg-white/5 hover:bg-white/10 border border-white/5 rounded-lg p-2 text-left transition-colors cursor-pointer"
+                      >
+                        📊 Insert a scientific table
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  chatMessages.map((msg) => {
+                    const isUser = msg.role === "user";
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`p-2.5 rounded-xl border text-xs leading-relaxed transition-all ${
+                          isUser
+                            ? "bg-[#161616] border-white/10 text-zinc-200"
+                            : "bg-[#111111] border-white/5 text-zinc-300"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1.5 font-mono">
+                          <span className={isUser ? "text-zinc-400 font-medium" : "text-emerald-400 font-medium flex items-center gap-1"}>
+                            {isUser ? "You" : "Helix AI"}
+                          </span>
+                          <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap select-text text-[11.5px]">{msg.content.slice(0, 160)}{msg.content.length > 160 ? "..." : ""}</p>
+                        
+                        {msg.snippet && (
+                          <div className="mt-2 p-1.5 rounded-md bg-[#080808] border border-white/10 font-mono text-[10.5px] text-emerald-300/90 overflow-hidden text-ellipsis whitespace-nowrap">
+                            <code>{msg.snippet.slice(0, 80)}...</code>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-end gap-1.5 mt-2 pt-1 border-t border-white/5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveOverlayMessage(msg);
+                              setAiResponse(msg.content);
+                              setAiError(null);
+                            }}
+                            className="text-[10px] text-zinc-400 hover:text-white px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1"
+                          >
+                            <MessageSquare className="w-2.5 h-2.5" />
+                            <span>View</span>
+                          </button>
+                          {msg.snippet && (
+                            <button
+                              type="button"
+                              onClick={() => insertAiSnippetIntoEditor(msg.snippet!)}
+                              className="text-[10px] text-black font-semibold bg-white hover:bg-zinc-200 px-2 py-0.5 rounded transition-colors cursor-pointer flex items-center gap-1"
+                            >
+                              <CornerDownLeft className="w-2.5 h-2.5" />
+                              <span>Insert</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             )}
 
             {/* Outline Accordion */}
-            <div className="pt-2">
+            <div className="pt-2 border-t border-white/5">
               <button
                 onClick={() => setIsOutlineOpen(!isOutlineOpen)}
-                className="flex items-center gap-1.5 text-xs text-zinc-300 hover:text-white font-medium cursor-pointer w-full px-1"
+                className="flex items-center justify-between text-xs text-zinc-300 hover:text-white font-medium cursor-pointer w-full px-1 py-1"
               >
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    isOutlineOpen ? "" : "-rotate-90"
-                  }`}
-                />
-                <span>Outline</span>
+                <div className="flex items-center gap-1.5">
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                      isOutlineOpen ? "" : "-rotate-90"
+                    }`}
+                  />
+                  <span>Outline</span>
+                </div>
+                {outlineItems.length > 0 && (
+                  <span className="text-[10px] font-mono text-zinc-400 bg-white/5 px-1.5 py-0.5 rounded-full border border-white/5">
+                    {outlineItems.length}
+                  </span>
+                )}
               </button>
               {isOutlineOpen && (
-                <div className="pl-4 pt-1.5 space-y-1 max-h-48 overflow-y-auto">
+                <div className="pt-1.5 space-y-0.5 max-h-56 overflow-y-auto custom-scrollbar pr-1 relative">
                   {outlineItems.length > 0 ? (
-                    outlineItems.map((item, idx) => (
-                      <p
-                        key={idx}
-                        onClick={() => jumpToLine(item.lineIndex)}
-                        style={{ paddingLeft: `${(item.level - 1) * 8}px` }}
-                        className="text-xs text-zinc-400 hover:text-white cursor-pointer transition-colors truncate py-0.5"
-                        title={item.title}
-                      >
-                        {item.level === 1 ? "• " : "– "}
-                        {item.title}
-                      </p>
-                    ))
+                    outlineItems.map((item, idx) => {
+                      const isPart = item.kind === "part";
+                      const isChapter = item.kind === "chapter";
+                      const isSection = item.kind === "section";
+                      const isSubSection = item.kind === "subsection";
+                      const isSubSubSection =
+                        item.kind === "subsubsection" || item.kind === "paragraph";
+
+                      const indentPx = isPart
+                        ? 2
+                        : isChapter
+                        ? 4
+                        : isSection
+                        ? 14
+                        : isSubSection
+                        ? 24
+                        : 34;
+
+                      return (
+                        <div
+                          key={`outline-${item.id}-${idx}`}
+                          onClick={() => jumpToOutlineItem(item)}
+                          style={{ paddingLeft: `${indentPx}px` }}
+                          className={`group flex items-center justify-between py-1 pr-1.5 rounded-md text-xs cursor-pointer transition-colors ${
+                            isPart || isChapter
+                              ? "text-zinc-100 font-semibold hover:bg-white/5"
+                              : isSection
+                              ? "text-zinc-300 font-medium hover:bg-white/5 hover:text-white"
+                              : isSubSection
+                              ? "text-zinc-400 hover:bg-white/5 hover:text-zinc-200"
+                              : "text-zinc-500 hover:bg-white/5 hover:text-zinc-300"
+                          }`}
+                          title={`${item.title} (${item.fileName}: line ${item.lineIndex + 1})`}
+                        >
+                          <div className="flex items-center gap-1.5 truncate">
+                            {isPart ? (
+                              <span className="text-[8.5px] font-mono px-1 py-0.2 rounded bg-amber-950/70 border border-amber-800/60 text-amber-300 shrink-0 uppercase tracking-wider font-bold">
+                                PART
+                              </span>
+                            ) : isChapter ? (
+                              <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-cyan-950/70 border border-cyan-800/60 text-cyan-300 shrink-0 uppercase tracking-wider font-bold">
+                                CH
+                              </span>
+                            ) : isSection ? (
+                              <span className="text-zinc-500 font-mono text-[11px] shrink-0 font-bold">
+                                §
+                              </span>
+                            ) : isSubSection ? (
+                              <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 group-hover:bg-cyan-400 shrink-0 transition-colors" />
+                            ) : (
+                              <span className="w-1 h-1 rounded-full bg-zinc-700 shrink-0" />
+                            )}
+                            <span className="truncate leading-snug">{item.title}</span>
+                          </div>
+
+                          <span className="text-[9.5px] font-mono text-zinc-600 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1.5">
+                            L{item.lineIndex + 1}
+                          </span>
+                        </div>
+                      );
+                    })
                   ) : (
-                    <p className="text-xs text-zinc-600 italic pl-2">
-                      No sections detected
-                    </p>
+                    <div className="py-3 px-2 text-center">
+                      <p className="text-xs text-zinc-600 italic">No sections detected</p>
+                    </div>
                   )}
                 </div>
               )}
@@ -1062,41 +1663,53 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         {/* Editor Top Bar */}
         <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#0e0e0e]">
           {/* Active File Tab */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1 mr-3">
             {!sidebarOpen && (
-              <button
-                onClick={() => setSidebarOpen(true)}
-                className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/5 mr-1 cursor-pointer"
-                title="Open Sidebar"
-              >
-                <SidebarToggleIcon className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1 mr-1 shrink-0">
+                <button
+                  onClick={onBack}
+                  title="Back to Projects"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setSidebarOpen(true)}
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  title="Open Sidebar"
+                >
+                  <SidebarToggleIcon className="w-4 h-4" />
+                </button>
+              </div>
             )}
-            <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-[#202020] border border-white/5 text-xs text-zinc-200">
-              <FileCode className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{activeFileName}</span>
+            <div
+              className="flex items-center gap-2 px-3 py-1 rounded-md bg-[#202020] border border-white/5 text-xs text-zinc-200 min-w-0 max-w-[180px] sm:max-w-[240px] md:max-w-[300px]"
+              title={activeFileName}
+            >
+              <FileCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="truncate">{activeFileName}</span>
             </div>
           </div>
 
           {/* Right Tools & Error Controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {compileStatus === "error" && (
               <button
                 onClick={() => setShowLogDrawer(!showLogDrawer)}
-                className="px-2.5 py-1 rounded-full bg-rose-950/70 border border-rose-800 text-rose-300 text-[11px] flex items-center gap-1 cursor-pointer hover:bg-rose-900 transition-colors"
+                className="px-3 py-1 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-200 text-xs flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
                 title="View compiler log"
               >
-                <AlertTriangle className="w-3 h-3 text-rose-400" />
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 <span>Error {errorLine ? `(line ${errorLine})` : ""}</span>
               </button>
             )}
             <button
               onClick={() => setShowToolsModal(!showToolsModal)}
-              className="px-3 py-1 rounded-full bg-[#0a2540] hover:bg-[#0c3156] border border-[#174678] text-[#38bdf8] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+              className="px-3 py-1 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-300 hover:text-white text-xs font-normal flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               title="Compiler Settings & Tools"
             >
               <span>Tools</span>
-              <Grid className="w-3.5 h-3.5" />
+              <Grid className="w-3.5 h-3.5 text-zinc-400" />
             </button>
           </div>
         </div>
@@ -1112,7 +1725,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             beforeMount={handleEditorWillMount}
             onMount={handleEditorDidMount}
             options={{
-              fontSize: 13,
+              fontSize: editorFontSize,
               fontFamily:
                 "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
               fontLigatures: true,
@@ -1122,7 +1735,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               lineNumbersMinChars: 3,
               glyphMargin: true,
               folding: true,
-              wordWrap: "on",
+              wordWrap: editorWordWrap,
               automaticLayout: true,
               scrollBeyondLastLine: false,
               cursorBlinking: "smooth",
@@ -1152,9 +1765,131 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <pre className="flex-1 p-3 text-[11px] font-mono text-zinc-300 overflow-auto whitespace-pre-wrap select-text">
+            <pre className="flex-1 p-3 text-[11px] font-mono text-zinc-300 overflow-auto custom-scrollbar whitespace-pre-wrap select-text">
               {compileLogs || "No logs available. Recompile with Ctrl+S."}
             </pre>
+          </div>
+        )}
+
+        {/* Floating AI Overlay Card (Positioned Above Prompt Bar) */}
+        {(isAiGenerating || aiResponse || aiError) && (
+          <div className="mx-3 mb-2 p-3.5 rounded-2xl bg-[#181818] border border-white/10 shadow-2xl flex flex-col gap-2.5 max-h-[380px] transition-all select-text">
+            {/* Header */}
+            <div className="flex items-center justify-between text-xs pb-1 border-b border-white/5">
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center p-0.5 border border-white/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/helixsvg.svg" alt="Helix" className="w-3.5 h-3.5 object-contain opacity-90" />
+                </div>
+                <span className="font-semibold text-white text-[13px]">Helix AI</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 font-mono">
+                  {aiSettings.provider === "gemini" ? "Gemini" : aiSettings.provider === "openrouter" ? "OpenRouter" : "OpenAI"}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {aiResponse && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(extractLatexSnippet(aiResponse));
+                      setAiCopied(true);
+                      setTimeout(() => setAiCopied(false), 2000);
+                    }}
+                    className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] transition-colors cursor-pointer"
+                    title="Copy code"
+                  >
+                    {aiCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-zinc-400" />}
+                    <span>{aiCopied ? "Copied" : "Copy"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiResponse(null);
+                    setAiError(null);
+                  }}
+                  className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                  title="Close overlay"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Body */}
+            {isAiGenerating ? (
+              <div className="flex items-center gap-2.5 py-3 text-xs text-zinc-300">
+                <RotateCw className="w-3.5 h-3.5 animate-spin text-zinc-400" />
+                <span>Helix AI is crafting your LaTeX code...</span>
+              </div>
+            ) : aiError ? (
+              <div className="flex flex-col gap-2 p-2.5 rounded-lg bg-rose-950/40 border border-rose-800/50 text-rose-300 text-xs">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span className="font-mono text-[11px] leading-relaxed break-words">{aiError}</span>
+                </div>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsAiSettingsOpen(true)}
+                    className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-[11px] font-medium transition-colors cursor-pointer flex items-center gap-1.5"
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>Check API Key</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              aiResponse && (() => {
+                const snippet = extractLatexSnippet(aiResponse);
+                const explanation = aiResponse.replace(/```(?:latex|tex)?[\s\S]*?```/gi, "").trim();
+
+                return (
+                  <div className="flex flex-col gap-2 overflow-y-auto custom-scrollbar max-h-[300px] pr-1">
+                    {explanation && (
+                      <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap select-text">
+                        {explanation}
+                      </p>
+                    )}
+                    {snippet && (
+                      <div className="rounded-xl bg-[#0c0c0c] border border-white/10 p-3 font-mono text-[11.5px] text-emerald-300/90 overflow-x-auto custom-scrollbar select-text leading-relaxed">
+                        <pre>{snippet}</pre>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      {isPreambleApplicable(snippet) && (
+                        <button
+                          type="button"
+                          onClick={() => insertAiSnippetIntoEditor(snippet, "preamble")}
+                          className="px-3 py-1.5 rounded-full bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 text-xs font-medium transition-colors cursor-pointer border border-cyan-700/50 flex items-center gap-1.5 shadow-sm"
+                          title="Safely insert before \begin{document} in preamble"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5 text-cyan-300" />
+                          <span>Insert in Preamble</span>
+                        </button>
+                      )}
+                      {hasEditorSelection() && (
+                        <button
+                          type="button"
+                          onClick={() => insertAiSnippetIntoEditor(snippet, "selection")}
+                          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-medium transition-colors cursor-pointer border border-white/10 flex items-center gap-1.5"
+                        >
+                          <span>Replace Selection</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => insertAiSnippetIntoEditor(snippet, "cursor")}
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors shadow-sm cursor-pointer"
+                      >
+                        <CornerDownLeft className="w-3.5 h-3.5" />
+                        <span>Insert into Document</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            )}
           </div>
         )}
 
@@ -1162,54 +1897,49 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         <div className="p-3 bg-gradient-to-t from-[#0e0e0e] via-[#0e0e0e] to-transparent">
           <form
             onSubmit={handleAiPromptSubmit}
-            className="rounded-full bg-[#1c1c1c] border border-white/10 px-4 py-1.5 flex items-center justify-between shadow-2xl focus-within:border-zinc-500 transition-colors"
+            className="rounded-full bg-[#1c1c1c] border border-white/10 px-3 py-1.5 flex items-center justify-between shadow-2xl focus-within:border-white/25 transition-colors"
           >
+            <button
+              type="button"
+              onClick={() => setIsAiSettingsOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1 mr-2 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] font-medium transition-colors cursor-pointer shrink-0 border border-white/10"
+              title="Configure AI API Key & Provider"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/helixsvg.svg" alt="Helix" className="w-3.5 h-3.5 object-contain opacity-80" />
+              <span>{aiSettings.provider === "gemini" ? "Gemini" : aiSettings.provider === "openrouter" ? "OpenRouter" : "OpenAI"}</span>
+            </button>
             <input
               type="text"
-              placeholder="Ask anything (e.g. 'table', 'equation', 'figure', 'bib')"
+              placeholder={isAiGenerating ? "Generating..." : "Ask anything (e.g. 'table', 'equation', 'fix syntax', 'figure')"}
               value={chatPrompt}
               onChange={(e) => setChatPrompt(e.target.value)}
-              className="w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-500 outline-none pr-3"
+              disabled={isAiGenerating}
+              className="w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-500 outline-none pr-3 disabled:opacity-50"
             />
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  const sample = prompt("Enter LaTeX snippet to insert at cursor:");
-                  if (sample && editorRef.current) {
-                    const pos = editorRef.current.getPosition();
-                    editorRef.current.executeEdits("helix-ai", [
-                      {
-                        range: {
-                          startLineNumber: pos?.lineNumber || 1,
-                          startColumn: pos?.column || 1,
-                          endLineNumber: pos?.lineNumber || 1,
-                          endColumn: pos?.column || 1,
-                        },
-                        text: sample,
-                        forceMoveMarkers: true,
-                      },
-                    ]);
-                    updateActiveContent(editorRef.current.getValue());
-                  }
-                }}
-                title="Insert snippet"
-                className="text-zinc-400 hover:text-white transition-colors cursor-pointer p-1"
+                onClick={() => setIsAiSettingsOpen(true)}
+                title="AI Key & Provider Settings"
+                className="text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer p-1"
               >
-                <Plus className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                title="Voice input"
-                className="text-zinc-400 hover:text-white transition-colors cursor-pointer p-1"
-              >
-                <WaveformIcon className="w-3.5 h-3.5" />
+                <SlidersHorizontal className="w-3.5 h-3.5" />
               </button>
               <button
                 type="submit"
-                className="w-7 h-7 rounded-full bg-white hover:bg-zinc-200 text-black flex items-center justify-center transition-colors cursor-pointer shadow-sm"
+                disabled={isAiGenerating}
+                className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shadow-sm ${
+                  isAiGenerating
+                    ? "bg-zinc-700 text-zinc-300 cursor-not-allowed"
+                    : "bg-white hover:bg-zinc-200 text-black"
+                }`}
               >
-                <ArrowUp className="w-4 h-4" />
+                {isAiGenerating ? (
+                  <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ArrowUp className="w-4 h-4" />
+                )}
               </button>
             </div>
           </form>
@@ -1222,15 +1952,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#141414]">
           {/* Compiled Status Pill */}
           <button
-            onClick={handleRecompile}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs transition-colors cursor-pointer ${
-              compileStatus === "error"
-                ? "bg-rose-950/60 border-rose-800 text-rose-300 hover:bg-rose-900/60"
-                : "border-white/10 bg-[#1e1e1e] hover:bg-[#252525] text-zinc-200"
-            }`}
+            onClick={() => handleRecompile()}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#1e1e1e] hover:bg-[#252525] text-zinc-200 text-xs transition-colors cursor-pointer shadow-sm"
           >
             {isCompiling ? (
-              <RotateCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
+              <RotateCw className="w-3.5 h-3.5 text-zinc-400 animate-spin" />
             ) : compileStatus === "error" ? (
               <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
             ) : (
@@ -1277,8 +2003,33 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
         {/* PDF Document Canvas View */}
         <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-[#171717] relative select-text">
-          {pdfUrl ? (
-            /* Real PDF Viewer loaded from local pdflatex */
+          {pdfPages.length > 0 ? (
+            /* Multi-Page Rendered Canvas View */
+            <div className="w-full h-full overflow-y-auto custom-scrollbar flex flex-col items-center gap-6 py-6 px-4">
+              {pdfPages.map((pageBase64, idx) => (
+                <div
+                  key={idx}
+                  className="relative shadow-2xl rounded-[3px] bg-white transition-transform"
+                  style={{
+                    transform: `scale(${zoomLevel / 100})`,
+                    transformOrigin: "top center",
+                    maxWidth: "100%",
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`data:image/png;base64,${pageBase64}`}
+                    alt={`Page ${idx + 1}`}
+                    className="w-full max-w-[720px] h-auto block select-none rounded-[2px]"
+                  />
+                  <div className="absolute bottom-2 right-3 text-[10px] text-zinc-400 font-mono bg-white/90 px-1.5 py-0.5 rounded shadow-sm select-none border border-black/5">
+                    {idx + 1} / {pdfPages.length}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : pdfUrl ? (
+            /* Fallback to Blob / Iframe if pages not ready */
             <div
               className="w-full h-full flex items-center justify-center transition-transform"
               style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: "top center" }}
@@ -1327,7 +2078,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           <div className="absolute bottom-5 inset-x-0 flex items-center justify-center pointer-events-none">
             <div className="pointer-events-auto rounded-full bg-[#181818]/95 backdrop-blur border border-white/10 px-4 py-2 flex items-center gap-4 text-xs text-zinc-300 shadow-2xl">
               <button
-                onClick={handleRecompile}
+                onClick={() => handleRecompile()}
                 className="hover:text-white transition-colors cursor-pointer"
                 title="Recompile (Ctrl+S)"
               >
@@ -1496,14 +2247,14 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     width: "32px",
                     height: "32px",
                     borderRadius: "9999px",
-                    backgroundColor: "#0a2540",
-                    border: "1px solid #174678",
+                    backgroundColor: "rgba(255, 255, 255, 0.06)",
+                    border: "1px solid rgba(255, 255, 255, 0.1)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <Grid style={{ width: "15px", height: "15px", color: "#38bdf8" }} />
+                  <Grid style={{ width: "15px", height: "15px", color: "#e4e4e7" }} />
                 </div>
                 <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#ffffff", letterSpacing: "-0.01em" }}>
                   Compiler & Workspace Tools
@@ -1668,6 +2419,13 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           </div>
         </div>
       )}
+
+      {/* AI Assistant Setup Dialog */}
+      <AiSettingsDialog
+        isOpen={isAiSettingsOpen}
+        onClose={() => setIsAiSettingsOpen(false)}
+        onSaved={(saved) => setAiSettings(saved)}
+      />
     </div>
   );
 }

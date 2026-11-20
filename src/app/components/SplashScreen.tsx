@@ -42,8 +42,8 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/helixsvg.svg"
-          alt="Helix"
+          src="/coralsvg.svg"
+          alt="Coral"
           style={{ width: "100%", height: "100%", objectFit: "contain" }}
         />
       </div>
@@ -62,7 +62,7 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
           animation: "textIn 0.5s ease-out 0.75s forwards",
         }}
       >
-        Helix
+        Coral
       </div>
 
       <style>{`

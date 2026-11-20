@@ -102,7 +102,7 @@ fn compile_latex_inner(
         .and_then(|s| s.to_str())
         .unwrap_or("main");
 
-    let work_dir: PathBuf = std::env::temp_dir().join("helix_builds").join(&project_id);
+    let work_dir: PathBuf = std::env::temp_dir().join("coral_builds").join(&project_id);
     fs::create_dir_all(&work_dir).map_err(|e| format!("Failed to create workspace: {}", e))?;
 
     // Helper to filter out temporary LaTeX compiler artifacts

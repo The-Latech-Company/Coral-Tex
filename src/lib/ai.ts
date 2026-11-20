@@ -41,7 +41,7 @@ export const PROVIDER_MODELS: Record<AiProvider, { id: string; name: string }[]>
 export function getAiSettings(): AiSettings {
   if (typeof window === "undefined") return DEFAULT_AI_SETTINGS;
   try {
-    const raw = localStorage.getItem("helix_ai_settings");
+    const raw = localStorage.getItem("coral_ai_settings") || localStorage.getItem("helix_ai_settings");
     if (!raw) return DEFAULT_AI_SETTINGS;
     return { ...DEFAULT_AI_SETTINGS, ...JSON.parse(raw) };
   } catch {
@@ -53,7 +53,7 @@ export function saveAiSettings(settings: Partial<AiSettings>): AiSettings {
   const current = getAiSettings();
   const updated = { ...current, ...settings };
   if (typeof window !== "undefined") {
-    localStorage.setItem("helix_ai_settings", JSON.stringify(updated));
+    localStorage.setItem("coral_ai_settings", JSON.stringify(updated));
   }
   return updated;
 }
@@ -112,7 +112,7 @@ export async function executeAiCompletion(request: AiPromptRequest): Promise<str
   const model = getActiveModel(settings);
 
   // Prepare LaTeX specialized system instruction
-  const systemPrompt = `You are an expert LaTeX assistant integrated into Helix LaTeX Studio.
+  const systemPrompt = `You are an expert LaTeX assistant integrated into Coral LaTeX Studio.
 Your role is to assist authors in writing, fixing, formatting, and generating valid, professional LaTeX code.
 
 Key LaTeX Structural Rules:
@@ -207,8 +207,8 @@ Key LaTeX Structural Rules:
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
-        "HTTP-Referer": "https://helix-latex.app",
-        "X-Title": "Helix LaTeX Studio",
+        "HTTP-Referer": "https://coral-latex.app",
+        "X-Title": "Coral LaTeX Studio",
       },
       body: JSON.stringify({
         model: model,

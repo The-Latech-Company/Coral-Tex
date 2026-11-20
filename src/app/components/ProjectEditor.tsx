@@ -5,7 +5,6 @@ import Editor, { OnMount, BeforeMount } from "@monaco-editor/react";
 import { idbGet, idbSet, idbDelete } from "@/lib/storage";
 import {
   ChevronDown,
-  ChevronsUpDown,
   Search,
   Plus,
   Check,
@@ -14,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Maximize2,
+  Minimize2,
   Download,
   MoreHorizontal,
   ArrowUp,
@@ -32,9 +32,12 @@ import {
   SlidersHorizontal,
   MessageSquare,
   ExternalLink,
+  ListTree,
+  Hash,
 } from "lucide-react";
 import AiSettingsDialog from "./AiSettingsDialog";
 import TreeView from "./TreeView";
+import PixelLoader from "./PixelLoader";
 import {
   AiSettings,
   ChatMessage,
@@ -328,7 +331,7 @@ const DEFAULT_MAIN_TEX = (title: string) => `\\documentclass[11pt]{article}
 \\maketitle
 
 \\section{Introduction}
-Welcome to Helix LaTeX Studio. This workspace is powered by a VS Code-grade editor with real-time compilation, full syntax highlighting, bracket colorization, and smart error diagnostics.
+Welcome to Coral LaTeX Studio. This workspace is powered by a VS Code-grade editor with real-time compilation, full syntax highlighting, bracket colorization, and smart error diagnostics.
 
 \\subsection{Mathematics}
 Here is a sample equation:
@@ -429,6 +432,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [activeTab, setActiveTab] = useState<"files" | "chats">("files");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isOutlineOpen, setIsOutlineOpen] = useState(true);
+  const [outlineFilter, setOutlineFilter] = useState("");
+  const [isSearchingOutline, setIsSearchingOutline] = useState(false);
+  const [cursorLine, setCursorLine] = useState<number>(1);
   const [chatPrompt, setChatPrompt] = useState("");
   const [isCompiling, setIsCompiling] = useState(false);
   const [compileStatus, setCompileStatus] = useState<
@@ -442,26 +448,265 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [errorLine, setErrorLine] = useState<number | null>(null);
   const [selectedEngine, setSelectedEngine] = useState<string>(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("helix_default_engine");
+      const saved = localStorage.getItem("coral_default_engine") || localStorage.getItem("helix_default_engine");
       if (saved) return saved;
     }
     return "pdflatex";
   });
   const [editorFontSize, setEditorFontSize] = useState<number>(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("helix_editor_font_size");
+      const saved = localStorage.getItem("coral_editor_font_size") || localStorage.getItem("helix_editor_font_size");
       if (saved) return Number(saved) || 13;
     }
     return 13;
   });
   const [editorWordWrap, setEditorWordWrap] = useState<"on" | "off">(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("helix_editor_word_wrap");
+      const saved = localStorage.getItem("coral_editor_word_wrap") || localStorage.getItem("helix_editor_word_wrap");
       if (saved === "false") return "off";
     }
     return "on";
   });
   const [zoomLevel, setZoomLevel] = useState<number>(100);
+
+  // Resizable panel widths
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("coral_sidebar_width") || localStorage.getItem("helix_sidebar_width");
+      if (saved) {
+        const val = Number(saved);
+        if (val >= 180 && val <= 480) return val;
+      }
+    }
+    return 260;
+  });
+
+  const [pdfWidth, setPdfWidth] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("coral_pdf_width") || localStorage.getItem("helix_pdf_width");
+      if (saved) {
+        const val = Number(saved);
+        if (val >= 260 && val <= window.innerWidth - 300) return val;
+      }
+      return Math.round(window.innerWidth * 0.46);
+    }
+    return 540;
+  });
+
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const [isResizingPdf, setIsResizingPdf] = useState(false);
+
+  // Files vs Outline panel height split
+  const [filesHeight, setFilesHeight] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("coral_files_height");
+      if (saved) {
+        const val = Number(saved);
+        if (val >= 90 && val <= 600) return val;
+      }
+    }
+    return 220;
+  });
+  const [isResizingFiles, setIsResizingFiles] = useState(false);
+
+  const startResizingFiles = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingFiles(true);
+    const startY = e.clientY;
+    const startH = filesHeight;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = moveEvent.clientY - startY;
+      const newHeight = Math.max(90, Math.min(window.innerHeight - 260, startH + delta));
+      setFilesHeight(newHeight);
+    };
+
+    const onMouseUp = (upEvent: MouseEvent) => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      setIsResizingFiles(false);
+      const delta = upEvent.clientY - startY;
+      const finalHeight = Math.max(90, Math.min(window.innerHeight - 260, startH + delta));
+      setFilesHeight(finalHeight);
+      localStorage.setItem("coral_files_height", String(finalHeight));
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  // Compiler Log Drawer height
+  const [logDrawerHeight, setLogDrawerHeight] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("coral_log_drawer_height");
+      if (saved) {
+        const val = Number(saved);
+        if (val >= 90 && val <= 500) return val;
+      }
+    }
+    return 180;
+  });
+  const [isResizingLogDrawer, setIsResizingLogDrawer] = useState(false);
+
+  const startResizingLogDrawer = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingLogDrawer(true);
+    const startY = e.clientY;
+    const startH = logDrawerHeight;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = startY - moveEvent.clientY;
+      const newHeight = Math.max(90, Math.min(window.innerHeight - 200, startH + delta));
+      setLogDrawerHeight(newHeight);
+      if (editorRef.current) {
+        editorRef.current.layout();
+      }
+    };
+
+    const onMouseUp = (upEvent: MouseEvent) => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      setIsResizingLogDrawer(false);
+      const delta = startY - upEvent.clientY;
+      const finalHeight = Math.max(90, Math.min(window.innerHeight - 200, startH + delta));
+      setLogDrawerHeight(finalHeight);
+      localStorage.setItem("coral_log_drawer_height", String(finalHeight));
+      if (editorRef.current) {
+        setTimeout(() => editorRef.current?.layout(), 50);
+      }
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  // AI Snippet Box height and expand toggle
+  const [snippetBoxHeight, setSnippetBoxHeight] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("coral_snippet_height");
+      if (saved) {
+        const val = Number(saved);
+        if (val >= 90 && val <= 600) return val;
+      }
+    }
+    return 200;
+  });
+  const [isSnippetExpanded, setIsSnippetExpanded] = useState(false);
+  const [isResizingSnippet, setIsResizingSnippet] = useState(false);
+
+  const startResizingSnippet = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingSnippet(true);
+    const startY = e.clientY;
+    const startH = snippetBoxHeight;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const delta = moveEvent.clientY - startY;
+      const newHeight = Math.max(90, Math.min(500, startH + delta));
+      setSnippetBoxHeight(newHeight);
+    };
+
+    const onMouseUp = (upEvent: MouseEvent) => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      setIsResizingSnippet(false);
+      const delta = upEvent.clientY - startY;
+      const finalHeight = Math.max(90, Math.min(500, startH + delta));
+      setSnippetBoxHeight(finalHeight);
+      localStorage.setItem("coral_snippet_height", String(finalHeight));
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  // Keep widths responsive on window resize
+  useEffect(() => {
+    const handleResize = () => {
+      const maxPdf = window.innerWidth - (sidebarOpen ? sidebarWidth : 0) - 300;
+      setPdfWidth((current) => Math.max(260, Math.min(maxPdf, current)));
+      if (editorRef.current) {
+        editorRef.current.layout();
+      }
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [sidebarOpen, sidebarWidth]);
+
+  // Sidebar drag handler
+  const startResizingSidebar = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingSidebar(true);
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const newWidth = Math.max(180, Math.min(480, moveEvent.clientX));
+      setSidebarWidth(newWidth);
+      if (editorRef.current) {
+        editorRef.current.layout();
+      }
+    };
+
+    const onMouseUp = (upEvent: MouseEvent) => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      setIsResizingSidebar(false);
+      const finalWidth = Math.max(180, Math.min(480, upEvent.clientX));
+      localStorage.setItem("coral_sidebar_width", String(finalWidth));
+      if (editorRef.current) {
+        setTimeout(() => editorRef.current?.layout(), 50);
+      }
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  // PDF pane drag handler
+  const startResizingPdf = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingPdf(true);
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const maxPdfWidth = window.innerWidth - (sidebarOpen ? sidebarWidth : 0) - 300;
+      const newWidth = Math.max(260, Math.min(maxPdfWidth, window.innerWidth - moveEvent.clientX));
+      setPdfWidth(newWidth);
+      if (editorRef.current) {
+        editorRef.current.layout();
+      }
+    };
+
+    const onMouseUp = (upEvent: MouseEvent) => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      setIsResizingPdf(false);
+      const maxPdfWidth = window.innerWidth - (sidebarOpen ? sidebarWidth : 0) - 300;
+      const finalWidth = Math.max(260, Math.min(maxPdfWidth, window.innerWidth - upEvent.clientX));
+      localStorage.setItem("coral_pdf_width", String(finalWidth));
+      if (editorRef.current) {
+        setTimeout(() => editorRef.current?.layout(), 50);
+      }
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  const resetSidebarWidth = () => {
+    setSidebarWidth(260);
+    localStorage.setItem("coral_sidebar_width", "260");
+    if (editorRef.current) {
+      setTimeout(() => editorRef.current?.layout(), 50);
+    }
+  };
+
+  const resetPdfWidth = () => {
+    const defaultWidth = Math.round((window.innerWidth - (sidebarOpen ? sidebarWidth : 0)) * 0.46);
+    setPdfWidth(defaultWidth);
+    localStorage.setItem("coral_pdf_width", String(defaultWidth));
+    if (editorRef.current) {
+      setTimeout(() => editorRef.current?.layout(), 50);
+    }
+  };
 
   // AI Assistant states
   const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
@@ -472,9 +717,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => getAiSettings());
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [activeOverlayMessage, setActiveOverlayMessage] = useState<ChatMessage | null>(null);
+  const [showClearChatsModal, setShowClearChatsModal] = useState(false);
 
   // File management
-  const storageKey = `helix_project_files_${project.id}`;
+  const storageKey = `coral_project_files_${project.id}`;
   const [files, setFiles] = useState<ProjectFile[]>([]);
   const [isFilesLoaded, setIsFilesLoaded] = useState(false);
   const [activeFileName, setActiveFileName] = useState<string>("");
@@ -619,13 +865,13 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       handleRecompile(initialList);
     });
 
-    idbGet<string[]>(`helix_project_pages_${project.id}`).then((savedPages) => {
+    idbGet<string[]>(`coral_project_pages_${project.id}`).then((savedPages) => {
       if (!isCancelled && savedPages && savedPages.length > 0) {
         setPdfPages(savedPages);
       }
     });
 
-    idbGet<string>(`helix_project_pdf_${project.id}`).then((savedPdf) => {
+    idbGet<string>(`coral_project_pdf_${project.id}`).then((savedPdf) => {
       if (!isCancelled && savedPdf) {
         try {
           const binaryString = atob(savedPdf);
@@ -641,7 +887,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       }
     });
 
-    idbGet<ChatMessage[]>(`helix_project_chats_${project.id}`).then((savedChats) => {
+    idbGet<ChatMessage[]>(`coral_project_chats_${project.id}`).then((savedChats) => {
       if (!isCancelled && savedChats && Array.isArray(savedChats)) {
         setChatMessages(savedChats);
       }
@@ -654,7 +900,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
   const saveChatMessages = (newChats: ChatMessage[]) => {
     setChatMessages(newChats);
-    idbSet(`helix_project_chats_${project.id}`, newChats);
+    idbSet(`coral_project_chats_${project.id}`, newChats);
   };
 
   // Monaco editor instance refs
@@ -801,6 +1047,30 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     return allItems;
   }, [files, activeFileName, latexCode]);
 
+  // Filtered outline items based on search filter
+  const filteredOutlineItems = React.useMemo(() => {
+    if (!outlineFilter.trim()) return outlineItems;
+    return outlineItems.filter((it) =>
+      it.title.toLowerCase().includes(outlineFilter.toLowerCase())
+    );
+  }, [outlineItems, outlineFilter]);
+
+  // Live active outline item matching current cursor line in active file
+  const activeOutlineItem = React.useMemo(() => {
+    if (!outlineItems || outlineItems.length === 0) return null;
+    const sameFileItems = outlineItems.filter((it) => it.fileName === activeFileName);
+    if (sameFileItems.length === 0) return null;
+    let candidate = sameFileItems[0];
+    for (const it of sameFileItems) {
+      if (it.lineIndex + 1 <= cursorLine) {
+        candidate = it;
+      } else {
+        break;
+      }
+    }
+    return candidate;
+  }, [outlineItems, activeFileName, cursorLine]);
+
   const mainFile = findRootTexDocument(files, activeFileName) || files[0];
 
   // Document metadata parsed for preview fallback
@@ -909,7 +1179,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
         if (result.pages_base64 && result.pages_base64.length > 0) {
           setPdfPages(result.pages_base64);
-          idbSet(`helix_project_pages_${project.id}`, result.pages_base64);
+          idbSet(`coral_project_pages_${project.id}`, result.pages_base64);
         }
 
         if (result.pdf_base64) {
@@ -925,12 +1195,12 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           } catch {
             setPdfUrl(`data:application/pdf;base64,${result.pdf_base64}`);
           }
-          idbSet(`helix_project_pdf_${project.id}`, result.pdf_base64);
+          idbSet(`coral_project_pdf_${project.id}`, result.pdf_base64);
         }
 
         if (result.thumb_base64) {
           const thumbUrl = `data:image/png;base64,${result.thumb_base64}`;
-          idbSet(`helix_project_thumb_${project.id}`, thumbUrl);
+          idbSet(`coral_project_thumb_${project.id}`, thumbUrl);
         }
 
         if (result.success) {
@@ -1022,7 +1292,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     }
     const a = document.createElement("a");
     a.href = pdfUrl;
-    a.download = `${project.title || "helix-document"}.pdf`;
+    a.download = `${project.title || "coral-document"}.pdf`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1130,7 +1400,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       if (beginDocIdx !== -1) {
         const before = currentCode.slice(0, beginDocIdx);
         const after = currentCode.slice(beginDocIdx);
-        const updated = `${before.trimEnd()}\n\n% Added by Helix AI\n${snippet}\n\n${after}`;
+        const updated = `${before.trimEnd()}\n\n% Added by Coral AI\n${snippet}\n\n${after}`;
         updateActiveContent(updated);
         if (editorRef.current) {
           editorRef.current.setValue(updated);
@@ -1161,7 +1431,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
     const selection = editorRef.current.getSelection();
     if (mode === "selection" && selection && !selection.isEmpty()) {
-      editorRef.current.executeEdits("helix-ai", [
+      editorRef.current.executeEdits("coral-ai", [
         {
           range: selection,
           text: snippet,
@@ -1170,7 +1440,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       ]);
     } else {
       const position = editorRef.current.getPosition();
-      editorRef.current.executeEdits("helix-ai", [
+      editorRef.current.executeEdits("coral-ai", [
         {
           range: {
             startLineNumber: position?.lineNumber || 1,
@@ -1214,8 +1484,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       },
     });
 
-    // Custom theme "helix-dark" (VS Code dark palette tuned to #0e0e0e)
-    monaco.editor.defineTheme("helix-dark", {
+    // Custom theme "coral-dark" (VS Code dark palette tuned to #0e0e0e)
+    monaco.editor.defineTheme("coral-dark", {
       base: "vs-dark",
       inherit: true,
       rules: [
@@ -1251,6 +1521,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       handleRecompile();
     });
 
+    // Track active cursor position to highlight current outline heading
+    editor.onDidChangeCursorPosition((e) => {
+      setCursorLine(e.position.lineNumber);
+    });
+
     // Focus editor
     editor.focus();
   };
@@ -1267,51 +1542,47 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     <div className="flex flex-1 w-full h-full overflow-hidden bg-[#0d0d0d] text-zinc-100 select-none">
       {/* ── 1. Left Sidebar ── */}
       {sidebarOpen && (
-        <aside className="w-64 flex flex-col justify-between py-3 px-3 bg-[#0d0d0d] shrink-0 border-r border-white/5">
-          <div className="flex flex-col space-y-3">
-            {/* Top Header: Logo + Collapse & Back Buttons */}
-            <div className="flex items-center justify-between px-1.5 pt-0.5">
-              <div className="flex items-center gap-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/helixsvg.svg"
-                  alt="Helix"
-                  className="w-6 h-6 object-contain"
-                />
+        <>
+          <aside
+            style={{ width: `${sidebarWidth}px` }}
+            className="flex flex-col h-full p-3 bg-[#0d0d0d] shrink-0 border-r border-white/5 overflow-hidden select-none"
+          >
+            {/* Top Fixed Section */}
+            <div className="flex flex-col shrink-0 pb-1">
+              {/* Top Header: Logo + Collapse & Back Buttons */}
+              <div className="flex items-center justify-between px-1.5 py-1">
+                <div className="flex items-center gap-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/coralsvg.svg"
+                    alt="Coral"
+                    className="w-6 h-6 object-contain"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {/* Round arrow Back to Projects button */}
+                  <button
+                    onClick={onBack}
+                    title="Back to Projects"
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+
+                  {/* Sidebar Collapse Button */}
+                  <button
+                    onClick={() => setSidebarOpen(false)}
+                    title="Collapse Sidebar"
+                    className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-1">
-                {/* Round arrow Back to Projects button */}
-                <button
-                  onClick={onBack}
-                  title="Back to Projects"
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-
-                {/* Sidebar Collapse Button */}
-                <button
-                  onClick={() => setSidebarOpen(false)}
-                  title="Collapse Sidebar"
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
-                </button>
-              </div>
-            </div>
-
-            {/* Project Title Dropdown */}
-            <button
-              onClick={onBack}
-              className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/5 text-zinc-200 text-[13px] font-medium transition-colors cursor-pointer w-full text-left"
-            >
-              <span className="truncate">{project.title || "New Project"}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-            </button>
-
-            {/* Files / Chats Tab Switcher + Action Icons */}
-            <div className="flex items-center justify-between px-2 pt-1 border-b border-white/5 pb-2">
+              {/* Files / Chats Tab Switcher + Action Icons */}
+              <div className="flex items-center justify-between px-2 pt-3.5 mt-1.5 border-b border-white/5 pb-2.5">
               <div className="flex items-center gap-4 text-xs font-medium">
                 <button
                   onClick={() => setActiveTab("files")}
@@ -1363,11 +1634,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 ) : (
                   chatMessages.length > 0 && (
                     <button
-                      onClick={() => {
-                        if (confirm("Clear AI conversation history for this project?")) {
-                          saveChatMessages([]);
-                        }
-                      }}
+                      onClick={() => setShowClearChatsModal(true)}
                       title="Clear chat history"
                       className="transition-colors cursor-pointer p-0.5 text-zinc-500 hover:text-rose-400"
                     >
@@ -1377,191 +1644,277 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 )}
               </div>
             </div>
+            </div>
 
-            {/* File List or Chat History */}
-            {activeTab === "files" ? (
-              <div className="space-y-1 pt-1 max-h-[340px] overflow-y-auto custom-scrollbar pr-1">
-                {/* Inline Search Bar */}
-                {isSearchingFiles && (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 mb-1.5 rounded-lg bg-[#181818] border border-white/10 text-xs">
-                    <Search className="w-3 h-3 text-zinc-400 shrink-0" />
+            {/* ── Files / Chats Tab Content Panel (Internally Scrollable) ── */}
+            <div
+              style={isOutlineOpen ? { height: `${filesHeight}px` } : undefined}
+              className={`flex flex-col min-h-0 ${
+                isOutlineOpen ? "shrink-0" : "flex-1"
+              } overflow-hidden`}
+            >
+              {activeTab === "files" ? (
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  {/* Inline Search Bar */}
+                  {isSearchingFiles && (
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 mb-1.5 rounded-lg bg-[#181818] border border-white/10 text-xs shrink-0">
+                      <Search className="w-3 h-3 text-zinc-400 shrink-0" />
+                      <input
+                        type="text"
+                        autoFocus
+                        placeholder="Filter files..."
+                        value={fileFilter}
+                        onChange={(e) => setFileFilter(e.target.value)}
+                        className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 outline-none"
+                      />
+                      {fileFilter && (
+                        <button
+                          onClick={() => setFileFilter("")}
+                          className="text-zinc-500 hover:text-white"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Inline New File Creator Row (No Popup) */}
+                  {isCreatingFile && (
+                    <div className="flex items-center gap-2 px-2.5 py-1.5 mb-1.5 rounded-lg bg-[#1e1e1e] border border-white/20 shadow-sm text-xs shrink-0">
+                      <FileCode className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                      <input
+                        type="text"
+                        autoFocus
+                        placeholder="filename.tex"
+                        value={newFileNameInput}
+                        onChange={(e) => setNewFileNameInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleCreateFile();
+                          } else if (e.key === "Escape") {
+                            setIsCreatingFile(false);
+                            setNewFileNameInput("");
+                          }
+                        }}
+                        onBlur={() => {
+                          if (!newFileNameInput.trim()) {
+                            setIsCreatingFile(false);
+                          } else {
+                            handleCreateFile();
+                          }
+                        }}
+                        className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 outline-none font-mono"
+                      />
+                    </div>
+                  )}
+
+                  {/* Modern Animated Tree View - Internally Scrollable */}
+                  <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 overscroll-contain touch-pan-y space-y-1">
+                    <TreeView
+                      nodes={treeNodes}
+                      selectedId={activeFileName}
+                      onSelect={(path) => setActiveFileName(path)}
+                      onDelete={(path) => requestDeleteFile(path)}
+                    />
+                  </div>
+                </div>
+              ) : (
+                /* Chats History Tab - Internally Scrollable */
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 overscroll-contain touch-pan-y space-y-3 pt-1">
+                  {chatMessages.length === 0 ? (
+                    <div className="py-6 px-3 text-center flex flex-col items-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/coralsvg.svg"
+                        alt="Coral"
+                        className="w-6 h-6 mx-auto mb-2 object-contain opacity-40"
+                      />
+                      <p className="text-xs text-zinc-300 font-medium">No conversation yet</p>
+                      <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
+                        Ask Coral AI to fix compiler errors, format equations, or generate tables.
+                      </p>
+                      <div className="flex flex-col gap-1.5 w-full mt-3">
+                        {compileStatus === "error" && (
+                          <button
+                            onClick={() => handleAiPromptSubmit(undefined, "Diagnose and fix the current compilation error in this document")}
+                            className="text-[11px] text-rose-300 bg-rose-950/30 hover:bg-rose-950/50 border border-rose-800/40 rounded-lg p-2 text-left transition-colors cursor-pointer"
+                          >
+                            Fix current compilation error
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleAiPromptSubmit(undefined, "Add a formal title, author, and date to the document preamble")}
+                          className="text-[11px] text-zinc-300 bg-white/5 hover:bg-white/10 border border-white/5 rounded-lg p-2 text-left transition-colors cursor-pointer"
+                        >
+                          Add title and author to preamble
+                        </button>
+                        <button
+                          onClick={() => handleAiPromptSubmit(undefined, "Create a clean 3-column scientific table with sample data")}
+                          className="text-[11px] text-zinc-300 bg-white/5 hover:bg-white/10 border border-white/5 rounded-lg p-2 text-left transition-colors cursor-pointer"
+                        >
+                          Insert a scientific table
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    chatMessages.map((msg) => {
+                      const isUser = msg.role === "user";
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`p-2.5 rounded-xl border text-xs leading-relaxed transition-all ${
+                            isUser
+                              ? "bg-[#161616] border-white/10 text-zinc-200"
+                              : "bg-[#111111] border-white/5 text-zinc-300"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1.5 font-mono">
+                            <span className={isUser ? "text-zinc-400 font-medium" : "text-emerald-400 font-medium flex items-center gap-1"}>
+                              {isUser ? "You" : "Coral AI"}
+                            </span>
+                            <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                          </div>
+                          <p className="whitespace-pre-wrap select-text text-[11.5px]">{msg.content.slice(0, 160)}{msg.content.length > 160 ? "..." : ""}</p>
+                          
+                          {msg.snippet && (
+                            <div className="mt-2 p-1.5 rounded-md bg-[#080808] border border-white/10 font-mono text-[10.5px] text-emerald-300/90 overflow-hidden text-ellipsis whitespace-nowrap">
+                              <code>{msg.snippet.slice(0, 80)}...</code>
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-end gap-1.5 mt-2 pt-1 border-t border-white/5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveOverlayMessage(msg);
+                                setAiResponse(msg.content);
+                                setAiError(null);
+                              }}
+                              className="text-[10px] text-zinc-400 hover:text-white px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1"
+                            >
+                              <MessageSquare className="w-2.5 h-2.5" />
+                              <span>View</span>
+                            </button>
+                            {msg.snippet && (
+                              <button
+                                type="button"
+                                onClick={() => insertAiSnippetIntoEditor(msg.snippet!)}
+                                className="text-[10px] text-black font-semibold bg-white hover:bg-zinc-200 px-2 py-0.5 rounded transition-colors cursor-pointer flex items-center gap-1"
+                              >
+                                <CornerDownLeft className="w-2.5 h-2.5" />
+                                <span>Insert</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Draggable Divider between Files and Outline */}
+            {isOutlineOpen && (
+              <div
+                onMouseDown={startResizingFiles}
+                onDoubleClick={() => {
+                  setFilesHeight(220);
+                  localStorage.setItem("coral_files_height", "220");
+                }}
+                className={`h-2.5 -my-0.5 cursor-row-resize hover:bg-white/10 active:bg-white/20 transition-colors z-10 shrink-0 relative flex items-center justify-center group ${
+                  isResizingFiles ? "bg-white/20" : "bg-transparent"
+                }`}
+                title="Drag to resize Files & Outline (double-click to reset)"
+              >
+                <div className="w-10 h-0.5 rounded-full bg-white/15 group-hover:bg-white/40 transition-colors" />
+              </div>
+            )}
+
+            {/* ── Modern Premium Outline Accordion (Internally Scrollable) ── */}
+            <div
+              className={`border-t border-white/5 flex flex-col min-h-0 ${
+                isOutlineOpen ? "flex-1 overflow-hidden pt-2" : "shrink-0 pt-2"
+              }`}
+            >
+              {/* Header */}
+              <div className="shrink-0 flex items-center justify-between text-xs text-zinc-300 font-medium px-1 py-1 select-none">
+                <button
+                  type="button"
+                  onClick={() => setIsOutlineOpen(!isOutlineOpen)}
+                  className="flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors cursor-pointer text-left min-w-0"
+                >
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-200 ${
+                      isOutlineOpen ? "" : "-rotate-90"
+                    }`}
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <ListTree className="w-3.5 h-3.5 text-zinc-400" />
+                    <span className="text-[11px] font-semibold tracking-wider uppercase text-zinc-300">
+                      Outline
+                    </span>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1">
+                  {/* Search toggle button */}
+                  {outlineItems.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSearchingOutline(!isSearchingOutline);
+                        if (isSearchingOutline) setOutlineFilter("");
+                      }}
+                      title="Filter sections"
+                      className={`p-1 rounded hover:bg-white/10 transition-colors cursor-pointer ${
+                        isSearchingOutline || outlineFilter ? "text-white bg-white/10" : "text-zinc-500 hover:text-zinc-300"
+                      }`}
+                    >
+                      <Search className="w-3 h-3" />
+                    </button>
+                  )}
+
+                  {outlineItems.length > 0 && (
+                    <span className="text-[10px] font-mono text-zinc-400 bg-[#1e1e1e] border border-white/10 px-1.5 py-0.2 rounded-full">
+                      {outlineItems.length}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Inline Outline Search Bar */}
+              {isOutlineOpen && isSearchingOutline && (
+                <div className="shrink-0 px-1 pt-1 pb-1.5">
+                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#181818] border border-white/10 text-xs">
+                    <Search className="w-3 h-3 text-zinc-500 shrink-0" />
                     <input
                       type="text"
                       autoFocus
-                      placeholder="Filter files..."
-                      value={fileFilter}
-                      onChange={(e) => setFileFilter(e.target.value)}
-                      className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 outline-none"
+                      placeholder="Filter headings..."
+                      value={outlineFilter}
+                      onChange={(e) => setOutlineFilter(e.target.value)}
+                      className="w-full bg-transparent text-[11px] text-white placeholder:text-zinc-500 outline-none"
                     />
-                    {fileFilter && (
+                    {outlineFilter && (
                       <button
-                        onClick={() => setFileFilter("")}
-                        className="text-zinc-500 hover:text-white"
+                        type="button"
+                        onClick={() => setOutlineFilter("")}
+                        className="text-zinc-500 hover:text-white cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
                     )}
                   </div>
-                )}
-
-                {/* Inline New File Creator Row (No Popup) */}
-                {isCreatingFile && (
-                  <div className="flex items-center gap-2 px-2.5 py-1.5 mb-1.5 rounded-lg bg-[#1e1e1e] border border-cyan-500/60 shadow-sm text-xs">
-                    <FileCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                    <input
-                      type="text"
-                      autoFocus
-                      placeholder="filename.tex"
-                      value={newFileNameInput}
-                      onChange={(e) => setNewFileNameInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleCreateFile();
-                        } else if (e.key === "Escape") {
-                          setIsCreatingFile(false);
-                          setNewFileNameInput("");
-                        }
-                      }}
-                      onBlur={() => {
-                        if (!newFileNameInput.trim()) {
-                          setIsCreatingFile(false);
-                        } else {
-                          handleCreateFile();
-                        }
-                      }}
-                      className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 outline-none font-mono"
-                    />
-                  </div>
-                )}
-
-                {/* Modern Animated Tree View */}
-                <TreeView
-                  nodes={treeNodes}
-                  selectedId={activeFileName}
-                  onSelect={(path) => setActiveFileName(path)}
-                  onDelete={(path) => requestDeleteFile(path)}
-                />
-              </div>
-            ) : (
-              /* Chats History Tab */
-              <div className="space-y-3 pt-1 max-h-[340px] overflow-y-auto custom-scrollbar pr-1">
-                {chatMessages.length === 0 ? (
-                  <div className="py-6 px-3 text-center flex flex-col items-center">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/helixsvg.svg"
-                      alt="Helix"
-                      className="w-6 h-6 mx-auto mb-2 object-contain opacity-40"
-                    />
-                    <p className="text-xs text-zinc-300 font-medium">No conversation yet</p>
-                    <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
-                      Ask Helix AI to fix compiler errors, format equations, or generate tables.
-                    </p>
-                    <div className="flex flex-col gap-1.5 w-full mt-3">
-                      {compileStatus === "error" && (
-                        <button
-                          onClick={() => handleAiPromptSubmit(undefined, "Diagnose and fix the current compilation error in this document")}
-                          className="text-[11px] text-rose-300 bg-rose-950/30 hover:bg-rose-950/50 border border-rose-800/40 rounded-lg p-2 text-left transition-colors cursor-pointer"
-                        >
-                          ⚠️ Fix current compilation error
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleAiPromptSubmit(undefined, "Add a formal title, author, and date to the document preamble")}
-                        className="text-[11px] text-zinc-300 bg-white/5 hover:bg-white/10 border border-white/5 rounded-lg p-2 text-left transition-colors cursor-pointer"
-                      >
-                        ✍️ Add title and author to preamble
-                      </button>
-                      <button
-                        onClick={() => handleAiPromptSubmit(undefined, "Create a clean 3-column scientific table with sample data")}
-                        className="text-[11px] text-zinc-300 bg-white/5 hover:bg-white/10 border border-white/5 rounded-lg p-2 text-left transition-colors cursor-pointer"
-                      >
-                        📊 Insert a scientific table
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  chatMessages.map((msg) => {
-                    const isUser = msg.role === "user";
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`p-2.5 rounded-xl border text-xs leading-relaxed transition-all ${
-                          isUser
-                            ? "bg-[#161616] border-white/10 text-zinc-200"
-                            : "bg-[#111111] border-white/5 text-zinc-300"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1.5 font-mono">
-                          <span className={isUser ? "text-zinc-400 font-medium" : "text-emerald-400 font-medium flex items-center gap-1"}>
-                            {isUser ? "You" : "Helix AI"}
-                          </span>
-                          <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                        </div>
-                        <p className="whitespace-pre-wrap select-text text-[11.5px]">{msg.content.slice(0, 160)}{msg.content.length > 160 ? "..." : ""}</p>
-                        
-                        {msg.snippet && (
-                          <div className="mt-2 p-1.5 rounded-md bg-[#080808] border border-white/10 font-mono text-[10.5px] text-emerald-300/90 overflow-hidden text-ellipsis whitespace-nowrap">
-                            <code>{msg.snippet.slice(0, 80)}...</code>
-                          </div>
-                        )}
-
-                        <div className="flex items-center justify-end gap-1.5 mt-2 pt-1 border-t border-white/5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveOverlayMessage(msg);
-                              setAiResponse(msg.content);
-                              setAiError(null);
-                            }}
-                            className="text-[10px] text-zinc-400 hover:text-white px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1"
-                          >
-                            <MessageSquare className="w-2.5 h-2.5" />
-                            <span>View</span>
-                          </button>
-                          {msg.snippet && (
-                            <button
-                              type="button"
-                              onClick={() => insertAiSnippetIntoEditor(msg.snippet!)}
-                              className="text-[10px] text-black font-semibold bg-white hover:bg-zinc-200 px-2 py-0.5 rounded transition-colors cursor-pointer flex items-center gap-1"
-                            >
-                              <CornerDownLeft className="w-2.5 h-2.5" />
-                              <span>Insert</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
-
-            {/* Outline Accordion */}
-            <div className="pt-2 border-t border-white/5">
-              <button
-                onClick={() => setIsOutlineOpen(!isOutlineOpen)}
-                className="flex items-center justify-between text-xs text-zinc-300 hover:text-white font-medium cursor-pointer w-full px-1 py-1"
-              >
-                <div className="flex items-center gap-1.5">
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
-                      isOutlineOpen ? "" : "-rotate-90"
-                    }`}
-                  />
-                  <span>Outline</span>
                 </div>
-                {outlineItems.length > 0 && (
-                  <span className="text-[10px] font-mono text-zinc-400 bg-white/5 px-1.5 py-0.5 rounded-full border border-white/5">
-                    {outlineItems.length}
-                  </span>
-                )}
-              </button>
+              )}
+
+              {/* Outline List / Tree Area - Internally Scrollable */}
               {isOutlineOpen && (
-                <div className="pt-1.5 space-y-0.5 max-h-56 overflow-y-auto custom-scrollbar pr-1 relative">
-                  {outlineItems.length > 0 ? (
-                    outlineItems.map((item, idx) => {
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 relative overscroll-contain touch-pan-y pt-1 space-y-0.5">
+                  {filteredOutlineItems.length > 0 ? (
+                    filteredOutlineItems.map((item, idx) => {
                       const isPart = item.kind === "part";
                       const isChapter = item.kind === "chapter";
                       const isSection = item.kind === "section";
@@ -1569,97 +1922,140 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                       const isSubSubSection =
                         item.kind === "subsubsection" || item.kind === "paragraph";
 
-                      const indentPx = isPart
-                        ? 2
-                        : isChapter
-                        ? 4
-                        : isSection
-                        ? 14
-                        : isSubSection
-                        ? 24
-                        : 34;
+                      const isActive = activeOutlineItem?.id === item.id;
+                      const isCurrentFile = item.fileName === activeFileName;
+
+                      // Stepped indentation matching TreeView guides (14px per level)
+                      const indentLevel = isPart ? 0 : isChapter ? 0 : isSection ? 0 : isSubSection ? 1 : 2;
+                      const paddingLeftPx = 8 + indentLevel * 14;
 
                       return (
                         <div
                           key={`outline-${item.id}-${idx}`}
                           onClick={() => jumpToOutlineItem(item)}
-                          style={{ paddingLeft: `${indentPx}px` }}
-                          className={`group flex items-center justify-between py-1 pr-1.5 rounded-md text-xs cursor-pointer transition-colors ${
-                            isPart || isChapter
-                              ? "text-zinc-100 font-semibold hover:bg-white/5"
+                          style={{ paddingLeft: `${paddingLeftPx}px` }}
+                          className={`group relative flex items-center justify-between py-1.5 pr-2 rounded-md cursor-pointer select-none transition-all duration-150 ${
+                            isActive
+                              ? "bg-white/[0.07] text-white font-medium before:absolute before:left-0.5 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-full before:bg-white"
+                              : isPart || isChapter
+                              ? "text-zinc-100 font-semibold hover:bg-white/[0.04]"
                               : isSection
-                              ? "text-zinc-300 font-medium hover:bg-white/5 hover:text-white"
+                              ? "text-zinc-300 font-medium hover:text-white hover:bg-white/[0.04]"
                               : isSubSection
-                              ? "text-zinc-400 hover:bg-white/5 hover:text-zinc-200"
-                              : "text-zinc-500 hover:bg-white/5 hover:text-zinc-300"
+                              ? "text-zinc-400 font-normal hover:text-zinc-200 hover:bg-white/[0.04]"
+                              : "text-zinc-500 font-normal hover:text-zinc-300 hover:bg-white/[0.04]"
                           }`}
                           title={`${item.title} (${item.fileName}: line ${item.lineIndex + 1})`}
                         >
-                          <div className="flex items-center gap-1.5 truncate">
-                            {isPart ? (
-                              <span className="text-[8.5px] font-mono px-1 py-0.2 rounded bg-amber-950/70 border border-amber-800/60 text-amber-300 shrink-0 uppercase tracking-wider font-bold">
-                                PART
-                              </span>
-                            ) : isChapter ? (
-                              <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-cyan-950/70 border border-cyan-800/60 text-cyan-300 shrink-0 uppercase tracking-wider font-bold">
-                                CH
+                          {/* Indentation guide line for nested levels */}
+                          {indentLevel > 0 && (
+                            <span
+                              aria-hidden
+                              style={{ left: `${paddingLeftPx - 8}px` }}
+                              className={`absolute top-0 bottom-0 w-px transition-colors pointer-events-none ${
+                                isActive ? "bg-white/20" : "bg-white/[0.07] group-hover:bg-white/15"
+                              }`}
+                            />
+                          )}
+
+                          {/* Left: Minimalist Icon / Node + Heading Title */}
+                          <div className="flex items-center gap-2 truncate min-w-0 pr-1">
+                            {isPart || isChapter ? (
+                              <span className="text-[9.5px] font-mono font-semibold tracking-wider text-zinc-400 uppercase shrink-0">
+                                {isPart ? "Part" : "Chapter"}
                               </span>
                             ) : isSection ? (
-                              <span className="text-zinc-500 font-mono text-[11px] shrink-0 font-bold">
-                                §
-                              </span>
+                              <Hash
+                                className={`w-3 h-3 shrink-0 transition-colors ${
+                                  isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-300"
+                                }`}
+                              />
                             ) : isSubSection ? (
-                              <span className="w-1.5 h-1.5 rounded-full bg-zinc-600 group-hover:bg-cyan-400 shrink-0 transition-colors" />
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
+                                  isActive
+                                    ? "bg-white shadow-[0_0_6px_rgba(255,255,255,0.6)]"
+                                    : "bg-zinc-600 group-hover:bg-zinc-300"
+                                }`}
+                              />
                             ) : (
-                              <span className="w-1 h-1 rounded-full bg-zinc-700 shrink-0" />
+                              <span
+                                className={`w-1 h-1 rounded-full shrink-0 transition-all ${
+                                  isActive ? "bg-white" : "bg-zinc-700 group-hover:bg-zinc-400"
+                                }`}
+                              />
                             )}
-                            <span className="truncate leading-snug">{item.title}</span>
+
+                            <span
+                              className={`truncate leading-snug ${
+                                isPart || isChapter
+                                  ? "text-[12px] font-semibold tracking-tight"
+                                  : isSection
+                                  ? "text-[12px] font-medium"
+                                  : isSubSection
+                                  ? "text-[11.5px]"
+                                  : "text-[11px]"
+                              }`}
+                            >
+                              {item.title}
+                            </span>
                           </div>
 
-                          <span className="text-[9.5px] font-mono text-zinc-600 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1.5">
-                            L{item.lineIndex + 1}
-                          </span>
+                          {/* Right: Multi-file tag + Line Number Badge */}
+                          <div className="flex items-center gap-1.5 shrink-0 ml-auto pl-1">
+                            {!isCurrentFile && (
+                              <span className="text-[9px] font-mono text-zinc-500 bg-white/[0.04] px-1 py-0.2 rounded border border-white/5 truncate max-w-[65px] opacity-70 group-hover:opacity-100 transition-opacity">
+                                {item.fileName.replace(/\.tex$/i, "")}
+                              </span>
+                            )}
+
+                            <span
+                              className={`text-[9.5px] font-mono transition-all duration-150 ${
+                                isActive
+                                  ? "text-zinc-400 font-medium"
+                                  : "text-zinc-600 opacity-0 group-hover:opacity-100"
+                              }`}
+                            >
+                              L{item.lineIndex + 1}
+                            </span>
+                          </div>
                         </div>
                       );
                     })
                   ) : (
-                    <div className="py-3 px-2 text-center">
-                      <p className="text-xs text-zinc-600 italic">No sections detected</p>
+                    <div className="py-5 px-3 text-center flex flex-col items-center">
+                      <ListTree className="w-5 h-5 text-zinc-600 mb-1.5 opacity-40" />
+                      <p className="text-[11.5px] text-zinc-400 font-medium">
+                        {outlineFilter ? "No matching sections" : "No sections detected"}
+                      </p>
+                      <p className="text-[10px] text-zinc-600 mt-0.5">
+                        {outlineFilter
+                          ? "Try a different search term"
+                          : "Use \\section{...} to build an outline"}
+                      </p>
                     </div>
                   )}
                 </div>
               )}
             </div>
-          </div>
+          </aside>
 
-          {/* Bottom Section: Sign In + Duplicate Button */}
-          <div className="pt-2 border-t border-white/5 flex items-center justify-between">
-            <button className="flex items-center gap-2 hover:bg-white/5 px-2 py-1.5 rounded-lg text-zinc-300 transition-colors cursor-pointer">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/helixsvg.svg"
-                alt="Helix"
-                className="w-4 h-4 object-contain opacity-70"
-              />
-              <span className="text-xs font-normal text-zinc-300">Sign in</span>
-              <ChevronsUpDown className="w-3 h-3 text-zinc-500" />
-            </button>
-
-            <button
-              onClick={() => {
-                const dupTitle = `${project.title} (Copy)`;
-                alert(`Duplicate created: ${dupTitle}`);
-              }}
-              className="px-3 py-1 rounded-full bg-[#242424] hover:bg-[#2d2d2d] border border-white/5 text-zinc-300 text-[11px] font-medium transition-colors cursor-pointer"
-            >
-              Duplicate
-            </button>
+          {/* Left Resize Handle (Sidebar divider) */}
+          <div
+            onMouseDown={startResizingSidebar}
+            onDoubleClick={resetSidebarWidth}
+            className={`w-1.5 -ml-1 cursor-col-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 shrink-0 relative ${
+              isResizingSidebar ? "bg-white/30" : "bg-transparent"
+            }`}
+            title="Drag to resize sidebar (double-click to reset)"
+          >
+            <div className="absolute inset-y-0 -left-1 -right-1" />
           </div>
-        </aside>
+        </>
       )}
 
       {/* ── 2. Center Pane: VS Code-Grade Editor + AI Assistant ── */}
-      <section className="flex-1 flex flex-col bg-[#0e0e0e] border-r border-white/5 overflow-hidden min-w-[340px]">
+      <section className="flex-1 flex flex-col bg-[#0e0e0e] border-r border-white/5 overflow-hidden min-w-[280px]">
         {/* Editor Top Bar */}
         <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#0e0e0e]">
           {/* Active File Tab */}
@@ -1686,7 +2082,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               className="flex items-center gap-2 px-3 py-1 rounded-md bg-[#202020] border border-white/5 text-xs text-zinc-200 min-w-0 max-w-[180px] sm:max-w-[240px] md:max-w-[300px]"
               title={activeFileName}
             >
-              <FileCode className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <FileCode className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <span className="truncate">{activeFileName}</span>
             </div>
           </div>
@@ -1719,7 +2115,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           <Editor
             height="100%"
             language={activeFileName.endsWith(".bib") ? "bibtex" : "latex"}
-            theme="helix-dark"
+            theme="coral-dark"
             value={latexCode}
             onChange={(val) => updateActiveContent(val || "")}
             beforeMount={handleEditorWillMount}
@@ -1752,8 +2148,23 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
         {/* Compiler Log Drawer (if opened) */}
         {showLogDrawer && (
-          <div className="h-44 border-t border-white/10 bg-[#121212] flex flex-col shrink-0">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#171717] text-xs font-mono">
+          <div
+            style={{ height: `${logDrawerHeight}px` }}
+            className="border-t border-white/10 bg-[#121212] flex flex-col shrink-0 relative"
+          >
+            {/* Top Resize Handle */}
+            <div
+              onMouseDown={startResizingLogDrawer}
+              onDoubleClick={() => {
+                setLogDrawerHeight(180);
+                localStorage.setItem("coral_log_drawer_height", "180");
+              }}
+              className={`h-1.5 -top-1 inset-x-0 absolute cursor-row-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 ${
+                isResizingLogDrawer ? "bg-white/30" : "bg-transparent"
+              }`}
+              title="Drag to resize compiler logs (double-click to reset)"
+            />
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#171717] text-xs font-mono shrink-0">
               <div className="flex items-center gap-2 text-zinc-400">
                 <Terminal className="w-3.5 h-3.5" />
                 <span>Compiler Log ({selectedEngine})</span>
@@ -1773,35 +2184,20 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
         {/* Floating AI Overlay Card (Positioned Above Prompt Bar) */}
         {(isAiGenerating || aiResponse || aiError) && (
-          <div className="mx-3 mb-2 p-3.5 rounded-2xl bg-[#181818] border border-white/10 shadow-2xl flex flex-col gap-2.5 max-h-[380px] transition-all select-text">
+          <div className="mx-3 mb-2 p-3.5 rounded-2xl bg-[#181818] border border-white/10 shadow-2xl flex flex-col gap-2.5 max-h-[500px] transition-all select-text">
             {/* Header */}
             <div className="flex items-center justify-between text-xs pb-1 border-b border-white/5">
               <div className="flex items-center gap-2">
                 <div className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center p-0.5 border border-white/10">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/helixsvg.svg" alt="Helix" className="w-3.5 h-3.5 object-contain opacity-90" />
+                  <img src="/coralsvg.svg" alt="Coral" className="w-3.5 h-3.5 object-contain opacity-90" />
                 </div>
-                <span className="font-semibold text-white text-[13px]">Helix AI</span>
+                <span className="font-semibold text-white text-[13px]">Coral AI</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 font-mono">
                   {aiSettings.provider === "gemini" ? "Gemini" : aiSettings.provider === "openrouter" ? "OpenRouter" : "OpenAI"}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
-                {aiResponse && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(extractLatexSnippet(aiResponse));
-                      setAiCopied(true);
-                      setTimeout(() => setAiCopied(false), 2000);
-                    }}
-                    className="flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] transition-colors cursor-pointer"
-                    title="Copy code"
-                  >
-                    {aiCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-zinc-400" />}
-                    <span>{aiCopied ? "Copied" : "Copy"}</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1818,9 +2214,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
             {/* Body */}
             {isAiGenerating ? (
-              <div className="flex items-center gap-2.5 py-3 text-xs text-zinc-300">
-                <RotateCw className="w-3.5 h-3.5 animate-spin text-zinc-400" />
-                <span>Helix AI is crafting your LaTeX code...</span>
+              <div className="flex items-center gap-3 py-3 text-xs text-zinc-300">
+                <PixelLoader size={3} />
+                <span>Coral AI is crafting your LaTeX code...</span>
               </div>
             ) : aiError ? (
               <div className="flex flex-col gap-2 p-2.5 rounded-lg bg-rose-950/40 border border-rose-800/50 text-rose-300 text-xs">
@@ -1845,15 +2241,75 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 const explanation = aiResponse.replace(/```(?:latex|tex)?[\s\S]*?```/gi, "").trim();
 
                 return (
-                  <div className="flex flex-col gap-2 overflow-y-auto custom-scrollbar max-h-[300px] pr-1">
+                  <div className="flex flex-col gap-2.5 overflow-hidden">
                     {explanation && (
-                      <p className="text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap select-text">
+                      <div className="max-h-[130px] overflow-y-auto custom-scrollbar text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap select-text p-2.5 rounded-xl bg-white/[0.03] border border-white/5">
                         {explanation}
-                      </p>
+                      </div>
                     )}
                     {snippet && (
-                      <div className="rounded-xl bg-[#0c0c0c] border border-white/10 p-3 font-mono text-[11.5px] text-emerald-300/90 overflow-x-auto custom-scrollbar select-text leading-relaxed">
-                        <pre>{snippet}</pre>
+                      <div className="w-full flex flex-col rounded-xl bg-[#0e0e0e] border border-white/10 overflow-hidden shadow-inner">
+                        <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#141414] text-xs text-zinc-400 shrink-0">
+                          <span className="font-mono text-[11px] text-zinc-300 flex items-center gap-1.5">
+                            <FileCode className="w-3.5 h-3.5 text-zinc-400" />
+                            LaTeX Snippet
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setIsSnippetExpanded(!isSnippetExpanded)}
+                              className="flex items-center gap-1 px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] transition-colors cursor-pointer"
+                              title={isSnippetExpanded ? "Collapse to compact view" : "Expand to view all lines"}
+                            >
+                              {isSnippetExpanded ? (
+                                <>
+                                  <Minimize2 className="w-3 h-3 text-zinc-400" />
+                                  <span>Compact</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Maximize2 className="w-3 h-3 text-zinc-400" />
+                                  <span>Expand</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(snippet);
+                                setAiCopied(true);
+                                setTimeout(() => setAiCopied(false), 2000);
+                              }}
+                              className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] transition-colors cursor-pointer"
+                              title="Copy code"
+                            >
+                              {aiCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-zinc-400" />}
+                              <span>{aiCopied ? "Copied" : "Copy"}</span>
+                            </button>
+                          </div>
+                        </div>
+                        <div
+                          style={!isSnippetExpanded ? { height: `${snippetBoxHeight}px` } : { maxHeight: "60vh" }}
+                          className="p-3 font-mono text-[12px] text-zinc-200 overflow-auto custom-scrollbar select-text leading-relaxed whitespace-pre"
+                        >
+                          <pre className="font-mono">{snippet}</pre>
+                        </div>
+                        {/* Draggable Bottom Resize Handle for Snippet Box */}
+                        {!isSnippetExpanded && (
+                          <div
+                            onMouseDown={startResizingSnippet}
+                            onDoubleClick={() => {
+                              setSnippetBoxHeight(200);
+                              localStorage.setItem("coral_snippet_height", "200");
+                            }}
+                            className={`h-2.5 cursor-row-resize hover:bg-white/10 active:bg-white/20 transition-colors shrink-0 flex items-center justify-center border-t border-white/5 group ${
+                              isResizingSnippet ? "bg-white/15" : "bg-transparent"
+                            }`}
+                            title="Drag to adjust snippet box height (double-click to reset)"
+                          >
+                            <div className="w-10 h-0.5 rounded-full bg-white/15 group-hover:bg-white/40 transition-colors" />
+                          </div>
+                        )}
                       </div>
                     )}
                     <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -1861,10 +2317,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                         <button
                           type="button"
                           onClick={() => insertAiSnippetIntoEditor(snippet, "preamble")}
-                          className="px-3 py-1.5 rounded-full bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 text-xs font-medium transition-colors cursor-pointer border border-cyan-700/50 flex items-center gap-1.5 shadow-sm"
+                          className="px-3.5 py-1.5 rounded-full bg-[#242424] hover:bg-[#2c2c2c] text-zinc-200 text-xs font-medium transition-colors cursor-pointer border border-white/10 flex items-center gap-1.5 shadow-sm"
                           title="Safely insert before \begin{document} in preamble"
                         >
-                          <ArrowUp className="w-3.5 h-3.5 text-cyan-300" />
+                          <ArrowUp className="w-3.5 h-3.5 text-zinc-400" />
                           <span>Insert in Preamble</span>
                         </button>
                       )}
@@ -1872,7 +2328,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                         <button
                           type="button"
                           onClick={() => insertAiSnippetIntoEditor(snippet, "selection")}
-                          className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-medium transition-colors cursor-pointer border border-white/10 flex items-center gap-1.5"
+                          className="px-3.5 py-1.5 rounded-full bg-[#242424] hover:bg-[#2c2c2c] text-zinc-200 text-xs font-medium transition-colors cursor-pointer border border-white/10 flex items-center gap-1.5 shadow-sm"
                         >
                           <span>Replace Selection</span>
                         </button>
@@ -1906,7 +2362,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               title="Configure AI API Key & Provider"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/helixsvg.svg" alt="Helix" className="w-3.5 h-3.5 object-contain opacity-80" />
+              <img src="/coralsvg.svg" alt="Coral" className="w-3.5 h-3.5 object-contain opacity-80" />
               <span>{aiSettings.provider === "gemini" ? "Gemini" : aiSettings.provider === "openrouter" ? "OpenRouter" : "OpenAI"}</span>
             </button>
             <input
@@ -1931,12 +2387,12 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 disabled={isAiGenerating}
                 className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shadow-sm ${
                   isAiGenerating
-                    ? "bg-zinc-700 text-zinc-300 cursor-not-allowed"
+                    ? "bg-[#181818] border border-white/10 text-white cursor-wait"
                     : "bg-white hover:bg-zinc-200 text-black"
                 }`}
               >
                 {isAiGenerating ? (
-                  <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                  <PixelLoader size={3} />
                 ) : (
                   <ArrowUp className="w-4 h-4" />
                 )}
@@ -1946,8 +2402,23 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         </div>
       </section>
 
+      {/* Right Resize Handle (between Editor and PDF Preview) */}
+      <div
+        onMouseDown={startResizingPdf}
+        onDoubleClick={resetPdfWidth}
+        className={`w-1.5 -ml-1 cursor-col-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 shrink-0 relative ${
+          isResizingPdf ? "bg-white/30" : "bg-transparent"
+        }`}
+        title="Drag to resize PDF preview (double-click to reset)"
+      >
+        <div className="absolute inset-y-0 -left-1 -right-1" />
+      </div>
+
       {/* ── 3. Right Pane: PDF Preview / Document Viewer ── */}
-      <section className="flex-1 flex flex-col bg-[#141414] overflow-hidden min-w-[360px]">
+      <section
+        style={{ width: `${pdfWidth}px` }}
+        className="flex flex-col bg-[#141414] overflow-hidden shrink-0 min-w-[260px]"
+      >
         {/* Preview Header */}
         <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#141414]">
           {/* Compiled Status Pill */}
@@ -2063,7 +2534,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     1 Introduction
                   </h2>
                   <p className="text-[11px] leading-relaxed text-zinc-700 mt-2">
-                    Welcome to Helix. Press Ctrl+S to compile your LaTeX document with pdflatex.
+                    Welcome to Coral. Press Ctrl+S to compile your LaTeX document with pdflatex.
                   </p>
                 </div>
               </div>
@@ -2426,6 +2897,68 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         onClose={() => setIsAiSettingsOpen(false)}
         onSaved={(saved) => setAiSettings(saved)}
       />
+
+      {/* Clear AI Conversation History Confirmation Popup */}
+      {showClearChatsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setShowClearChatsModal(false)}
+        >
+          <div
+            className="w-[410px] max-w-[92vw] bg-[#181818] border border-white/10 rounded-3xl p-6 shadow-2xl select-text flex flex-col gap-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex gap-4 items-start">
+              <div className="w-10 h-10 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0 mt-0.5">
+                <Trash2 className="w-5 h-5 text-rose-400" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-[15px] font-semibold text-white tracking-tight">
+                  Clear Conversation History?
+                </h3>
+                <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+                  Are you sure you want to clear all AI chat history for{" "}
+                  <span className="text-white font-medium">&ldquo;{project.title}&rdquo;</span>?
+                  This will remove all generated prompts, snippets, and explanations. This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-white/5">
+              <button
+                type="button"
+                onClick={() => setShowClearChatsModal(false)}
+                className="px-4 py-2 rounded-full border border-white/10 hover:bg-white/5 text-zinc-300 text-xs font-medium transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  saveChatMessages([]);
+                  setAiResponse(null);
+                  setAiError(null);
+                  setShowClearChatsModal(false);
+                }}
+                className="px-5 py-2 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm"
+              >
+                Clear History
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dragging Overlay to prevent iframes/monaco/canvas from stealing mouse events */}
+      {(isResizingSidebar || isResizingPdf || isResizingFiles || isResizingLogDrawer || isResizingSnippet) && (
+        <div
+          className={`fixed inset-0 z-50 ${
+            isResizingFiles || isResizingLogDrawer || isResizingSnippet
+              ? "cursor-row-resize"
+              : "cursor-col-resize"
+          } select-none pointer-events-auto bg-transparent`}
+        />
+      )}
     </div>
   );
 }

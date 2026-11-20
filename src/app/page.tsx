@@ -90,12 +90,12 @@ function PaperThumbnail({ project }: { project: Project }) {
   useEffect(() => {
     if (!project?.id) return;
     let isCancelled = false;
-    idbGet<string>(`helix_project_thumb_${project.id}`).then((thumb) => {
+    idbGet<string>(`coral_project_thumb_${project.id}`).then((thumb) => {
       if (isCancelled) return;
       if (thumb) {
         setThumbUrl(thumb);
       } else {
-        idbGet<string>(`helix_project_pdf_${project.id}`).then((pdf) => {
+        idbGet<string>(`coral_project_pdf_${project.id}`).then((pdf) => {
           if (!isCancelled && pdf) setPdfUrl(pdf);
         });
       }
@@ -180,26 +180,26 @@ export default function Home() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const savedEngine = localStorage.getItem("helix_default_engine");
+      const savedEngine = localStorage.getItem("coral_default_engine") || localStorage.getItem("helix_default_engine");
       if (savedEngine) setDefaultEngine(savedEngine);
-      const savedFontSize = localStorage.getItem("helix_editor_font_size");
+      const savedFontSize = localStorage.getItem("coral_editor_font_size") || localStorage.getItem("helix_editor_font_size");
       if (savedFontSize) setEditorFontSize(savedFontSize);
-      const savedWordWrap = localStorage.getItem("helix_editor_word_wrap");
+      const savedWordWrap = localStorage.getItem("coral_editor_word_wrap") || localStorage.getItem("helix_editor_word_wrap");
       if (savedWordWrap !== null) setEditorWordWrap(savedWordWrap !== "false");
     }
   }, []);
 
   const updateDefaultEngine = (eng: string) => {
     setDefaultEngine(eng);
-    if (typeof window !== "undefined") localStorage.setItem("helix_default_engine", eng);
+    if (typeof window !== "undefined") localStorage.setItem("coral_default_engine", eng);
   };
   const updateEditorFontSize = (size: string) => {
     setEditorFontSize(size);
-    if (typeof window !== "undefined") localStorage.setItem("helix_editor_font_size", size);
+    if (typeof window !== "undefined") localStorage.setItem("coral_editor_font_size", size);
   };
   const updateEditorWordWrap = (wrap: boolean) => {
     setEditorWordWrap(wrap);
-    if (typeof window !== "undefined") localStorage.setItem("helix_editor_word_wrap", String(wrap));
+    if (typeof window !== "undefined") localStorage.setItem("coral_editor_word_wrap", String(wrap));
   };
 
   const handlePurgeCache = () => {
@@ -346,10 +346,11 @@ export default function Home() {
       };
 
       // Save files directly to IndexedDB (no 5MB storage quota limit)
-      await idbSet(`helix_project_files_${newProj.id}`, extractedFiles);
+      await idbSet(`coral_project_files_${newProj.id}`, extractedFiles);
 
       const updated = [newProj, ...projects];
       saveProjects(updated);
+      setActiveProject(newProj);
       setLoadingProject(newProj);
     } catch (err: any) {
       console.error("Failed to import zip file", err);
@@ -366,6 +367,9 @@ export default function Home() {
     const targetId = projectToDelete.id;
     const updated = projects.filter((p) => p.id !== targetId);
     saveProjects(updated);
+    idbDelete(`coral_project_files_${targetId}`);
+    idbDelete(`coral_project_thumb_${targetId}`);
+    idbDelete(`coral_project_pdf_${targetId}`);
     idbDelete(`helix_project_files_${targetId}`);
     idbDelete(`helix_project_thumb_${targetId}`);
     idbDelete(`helix_project_pdf_${targetId}`);
@@ -380,7 +384,7 @@ export default function Home() {
     setIsTauri(typeof window !== "undefined" && "__TAURI_INTERNALS__" in window);
 
     // Load persisted projects
-    const saved = localStorage.getItem("helix_projects");
+    const saved = localStorage.getItem("coral_projects") || localStorage.getItem("helix_projects");
     if (saved) {
       try {
         setProjects(JSON.parse(saved));
@@ -393,7 +397,7 @@ export default function Home() {
   const saveProjects = (updatedList: Project[]) => {
     setProjects(updatedList);
     try {
-      localStorage.setItem("helix_projects", JSON.stringify(updatedList));
+      localStorage.setItem("coral_projects", JSON.stringify(updatedList));
     } catch (e) {
       console.error("Failed to save projects to localStorage", e);
     }
@@ -413,10 +417,12 @@ export default function Home() {
     saveProjects(updated);
     setNewProjectName("");
     setIsNewModalOpen(false);
+    setActiveProject(newProj);
     setLoadingProject(newProj);
   };
 
   const openProject = (project: Project) => {
+    setActiveProject(project);
     setLoadingProject(project);
   };
 
@@ -449,7 +455,6 @@ export default function Home() {
         <ProjectLoadingScreen
           projectName={loadingProject.title}
           onDone={() => {
-            setActiveProject(loadingProject);
             setLoadingProject(null);
           }}
         />
@@ -464,9 +469,9 @@ export default function Home() {
         <div className="flex items-center gap-2 min-w-0 max-w-[calc(100%-140px)]">
           <span
             className="text-[11px] text-zinc-500 font-medium tracking-wide truncate shrink"
-            title={activeProject ? activeProject.title : "Helix"}
+            title={activeProject ? activeProject.title : "Coral"}
           >
-            Helix {activeProject ? `— ${activeProject.title}` : ""}
+            Coral {activeProject ? `— ${activeProject.title}` : ""}
           </span>
         </div>
 
@@ -527,7 +532,7 @@ export default function Home() {
             <div className="flex items-center justify-between px-1.5 pt-0.5">
               <button className="text-zinc-300 hover:text-white transition-colors">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/helixsvg.svg" alt="Helix" className="w-6 h-6 object-contain" />
+                <img src="/coralsvg.svg" alt="Coral" className="w-6 h-6 object-contain" />
               </button>
               <button className="text-zinc-400 hover:text-zinc-200 transition-colors p-1 rounded hover:bg-white/5">
                 <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
@@ -554,7 +559,7 @@ export default function Home() {
             <button className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-white/5 text-zinc-300 transition-colors">
               <div className="flex items-center gap-2">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/helixsvg.svg" alt="Helix" className="w-4 h-4 object-contain opacity-70" />
+                <img src="/coralsvg.svg" alt="Coral" className="w-4 h-4 object-contain opacity-70" />
                 <span className="text-[13px] font-normal text-zinc-200">Sign In</span>
               </div>
               <ChevronsUpDown className="w-3.5 h-3.5 text-zinc-500" />
@@ -1055,7 +1060,7 @@ export default function Home() {
                   Default TeX Engine
                 </div>
                 <div style={{ fontSize: "11.5px", color: "#9ca3af", marginBottom: "12px" }}>
-                  Used when building LaTeX documents in Helix projects
+                  Used when building LaTeX documents in Coral projects
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" }}>
                   {[

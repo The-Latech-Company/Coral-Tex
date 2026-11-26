@@ -38,6 +38,7 @@ import {
 import AiSettingsDialog from "./AiSettingsDialog";
 import TreeView from "./TreeView";
 import PixelLoader from "./PixelLoader";
+import EditorToolbar from "./EditorToolbar";
 import {
   AiSettings,
   ChatMessage,
@@ -469,6 +470,38 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   });
   const [zoomLevel, setZoomLevel] = useState<number>(100);
 
+  // Overleaf-style compiler options
+  const [autoCompile, setAutoCompile] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("coral_auto_compile") === "true";
+    }
+    return false;
+  });
+  const [draftMode, setDraftMode] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("coral_draft_mode") === "true";
+    }
+    return false;
+  });
+  const [stopOnFirstError, setStopOnFirstError] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("coral_stop_on_error") === "true";
+    }
+    return false;
+  });
+  const [showRecompileMenu, setShowRecompileMenu] = useState(false);
+  const recompileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (recompileMenuRef.current && !recompileMenuRef.current.contains(e.target as Node)) {
+        setShowRecompileMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
   // Resizable panel widths
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     if (typeof window !== "undefined") {
@@ -496,16 +529,17 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [isResizingPdf, setIsResizingPdf] = useState(false);
 
-  // Files vs Outline panel height split
-  const [filesHeight, setFilesHeight] = useState<number>(() => {
+  // Outline height percentage from bottom (default 30%)
+  const sidebarRef = useRef<HTMLElement>(null);
+  const [outlinePercent, setOutlinePercent] = useState<number>(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("coral_files_height");
+      const saved = localStorage.getItem("coral_outline_percent");
       if (saved) {
         const val = Number(saved);
-        if (val >= 90 && val <= 600) return val;
+        if (val >= 15 && val <= 65) return val;
       }
     }
-    return 220;
+    return 30;
   });
   const [isResizingFiles, setIsResizingFiles] = useState(false);
 
@@ -513,22 +547,26 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     e.preventDefault();
     setIsResizingFiles(true);
     const startY = e.clientY;
-    const startH = filesHeight;
+    const startPct = outlinePercent;
+    const sidebarHeight = sidebarRef.current?.getBoundingClientRect().height || window.innerHeight;
 
     const onMouseMove = (moveEvent: MouseEvent) => {
-      const delta = moveEvent.clientY - startY;
-      const newHeight = Math.max(90, Math.min(window.innerHeight - 260, startH + delta));
-      setFilesHeight(newHeight);
+      const deltaY = moveEvent.clientY - startY;
+      // Dragging up (deltaY < 0) increases outline height from bottom
+      const deltaPct = (-deltaY / sidebarHeight) * 100;
+      const newPct = Math.max(15, Math.min(65, Math.round((startPct + deltaPct) * 10) / 10));
+      setOutlinePercent(newPct);
     };
 
     const onMouseUp = (upEvent: MouseEvent) => {
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
       setIsResizingFiles(false);
-      const delta = upEvent.clientY - startY;
-      const finalHeight = Math.max(90, Math.min(window.innerHeight - 260, startH + delta));
-      setFilesHeight(finalHeight);
-      localStorage.setItem("coral_files_height", String(finalHeight));
+      const deltaY = upEvent.clientY - startY;
+      const deltaPct = (-deltaY / sidebarHeight) * 100;
+      const finalPct = Math.max(15, Math.min(65, Math.round((startPct + deltaPct) * 10) / 10));
+      setOutlinePercent(finalPct);
+      localStorage.setItem("coral_outline_percent", String(finalPct));
     };
 
     window.addEventListener("mousemove", onMouseMove);
@@ -1081,8 +1119,16 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const docAuthor = authorMatch ? authorMatch[1] : "Author Name";
 
   // Compile LaTeX via Tauri Native Backend (MiKTeX/TeX Live)
-  const handleRecompile = async (targetFiles?: ProjectFile[] | any) => {
-    const currentFiles = Array.isArray(targetFiles) ? targetFiles : files;
+  const handleRecompile = async (
+    targetOrOpts?: ProjectFile[] | { cleanBuild?: boolean; draftModeOverride?: boolean; stopOnErrorOverride?: boolean }
+  ) => {
+    const isArrayArg = Array.isArray(targetOrOpts);
+    const currentFiles = isArrayArg ? targetOrOpts : files;
+    const opts = !isArrayArg && targetOrOpts ? targetOrOpts : {};
+    const useDraftMode = opts.draftModeOverride !== undefined ? opts.draftModeOverride : draftMode;
+    const useStopOnError = opts.stopOnErrorOverride !== undefined ? opts.stopOnErrorOverride : stopOnFirstError;
+    const useCleanBuild = Boolean(opts.cleanBuild);
+
     if (!currentFiles || currentFiles.length === 0) {
       return;
     }
@@ -1173,6 +1219,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           files: fileMap,
           engine: selectedEngine,
           rootFile: rootFileName,
+          draftMode: useDraftMode,
+          stopOnError: useStopOnError,
+          cleanBuild: useCleanBuild,
         });
 
         setCompileLogs(result.logs || "");
@@ -1254,6 +1303,23 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       setIsCompiling(false);
     }
   };
+
+  // Auto compile with debounce when enabled
+  const hasMountedAutoCompile = useRef(false);
+  useEffect(() => {
+    if (!hasMountedAutoCompile.current) {
+      hasMountedAutoCompile.current = true;
+      return;
+    }
+    if (!autoCompile || isCompiling) return;
+
+    const timer = setTimeout(() => {
+      handleRecompile();
+    }, 1200);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, autoCompile]);
 
   // Jump to specific file and line from Outline
   const jumpToOutlineItem = (item: OutlineItem) => {
@@ -1458,12 +1524,147 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     setAiResponse(null);
   };
 
+  // Quick formatting toolbar actions (Overleaf style)
+  const handleToolbarWrap = (before: string, after: string, defaultText = "") => {
+    if (!editorRef.current) return;
+    const selection = editorRef.current.getSelection();
+    const model = editorRef.current.getModel();
+    if (!model) return;
+
+    if (selection && !selection.isEmpty()) {
+      const selectedText = model.getValueInRange(selection);
+      const replacement = `${before}${selectedText}${after}`;
+      editorRef.current.executeEdits("toolbar", [
+        {
+          range: selection,
+          text: replacement,
+          forceMoveMarkers: true,
+        },
+      ]);
+      editorRef.current.focus();
+    } else {
+      const pos = editorRef.current.getPosition() || { lineNumber: 1, column: 1 };
+      const textToInsert = `${before}${defaultText}${after}`;
+      editorRef.current.executeEdits("toolbar", [
+        {
+          range: {
+            startLineNumber: pos.lineNumber,
+            startColumn: pos.column,
+            endLineNumber: pos.lineNumber,
+            endColumn: pos.column,
+          },
+          text: textToInsert,
+          forceMoveMarkers: true,
+        },
+      ]);
+      const newCol = pos.column + before.length + defaultText.length;
+      editorRef.current.setPosition({ lineNumber: pos.lineNumber, column: newCol });
+      editorRef.current.focus();
+    }
+    const updated = editorRef.current.getValue();
+    updateActiveContent(updated);
+  };
+
+  const handleToolbarInsert = (text: string, cursorOffsetInside = 0) => {
+    if (!editorRef.current) return;
+    const pos = editorRef.current.getPosition() || { lineNumber: 1, column: 1 };
+    const selection = editorRef.current.getSelection();
+    const targetRange =
+      selection && !selection.isEmpty()
+        ? selection
+        : {
+            startLineNumber: pos.lineNumber,
+            startColumn: pos.column,
+            endLineNumber: pos.lineNumber,
+            endColumn: pos.column,
+          };
+
+    editorRef.current.executeEdits("toolbar", [
+      {
+        range: targetRange,
+        text: text,
+        forceMoveMarkers: true,
+      },
+    ]);
+
+    if (cursorOffsetInside > 0) {
+      editorRef.current.setPosition({
+        lineNumber: targetRange.startLineNumber,
+        column: targetRange.startColumn + cursorOffsetInside,
+      });
+    }
+    editorRef.current.focus();
+    const updated = editorRef.current.getValue();
+    updateActiveContent(updated);
+  };
+
+  const handleToolbarToggleComment = () => {
+    if (!editorRef.current) return;
+    const selection = editorRef.current.getSelection();
+    const model = editorRef.current.getModel();
+    if (!model) return;
+
+    const startLine = selection
+      ? selection.startLineNumber
+      : editorRef.current.getPosition()?.lineNumber || 1;
+    const endLine = selection ? selection.endLineNumber : startLine;
+    let allCommented = true;
+
+    for (let line = startLine; line <= endLine; line++) {
+      const lineContent = model.getLineContent(line);
+      if (lineContent.trim() && !lineContent.trim().startsWith("%")) {
+        allCommented = false;
+        break;
+      }
+    }
+
+    const edits = [];
+    for (let line = startLine; line <= endLine; line++) {
+      const lineContent = model.getLineContent(line);
+      if (allCommented) {
+        const match = lineContent.match(/^(\s*)%\s?/);
+        if (match) {
+          edits.push({
+            range: {
+              startLineNumber: line,
+              startColumn: match[1].length + 1,
+              endLineNumber: line,
+              endColumn: match[0].length + 1,
+            },
+            text: "",
+          });
+        }
+      } else {
+        edits.push({
+          range: {
+            startLineNumber: line,
+            startColumn: 1,
+            endLineNumber: line,
+            endColumn: 1,
+          },
+          text: "% ",
+        });
+      }
+    }
+
+    if (edits.length > 0) {
+      editorRef.current.executeEdits("toolbar", edits);
+    }
+    editorRef.current.focus();
+    updateActiveContent(editorRef.current.getValue());
+  };
+
   // Configure Monaco Theme & Syntax Provider before mounting
   const handleEditorWillMount: BeforeMount = (monaco) => {
     monacoRef.current = monaco;
 
     // Register LaTeX language if needed
     monaco.languages.register({ id: "latex" });
+    monaco.languages.setLanguageConfiguration("latex", {
+      comments: {
+        lineComment: "%",
+      },
+    });
 
     // Custom monarch tokens provider matching the reference styling
     monaco.languages.setMonarchTokensProvider("latex", {
@@ -1544,6 +1745,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       {sidebarOpen && (
         <>
           <aside
+            ref={sidebarRef}
             style={{ width: `${sidebarWidth}px` }}
             className="flex flex-col h-full p-3 bg-[#0d0d0d] shrink-0 border-r border-white/5 overflow-hidden select-none"
           >
@@ -1647,12 +1849,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             </div>
 
             {/* ── Files / Chats Tab Content Panel (Internally Scrollable) ── */}
-            <div
-              style={isOutlineOpen ? { height: `${filesHeight}px` } : undefined}
-              className={`flex flex-col min-h-0 ${
-                isOutlineOpen ? "shrink-0" : "flex-1"
-              } overflow-hidden`}
-            >
+            <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
               {activeTab === "files" ? (
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                   {/* Inline Search Bar */}
@@ -1820,22 +2017,23 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               <div
                 onMouseDown={startResizingFiles}
                 onDoubleClick={() => {
-                  setFilesHeight(220);
-                  localStorage.setItem("coral_files_height", "220");
+                  setOutlinePercent(30);
+                  localStorage.setItem("coral_outline_percent", "30");
                 }}
                 className={`h-2.5 -my-0.5 cursor-row-resize hover:bg-white/10 active:bg-white/20 transition-colors z-10 shrink-0 relative flex items-center justify-center group ${
                   isResizingFiles ? "bg-white/20" : "bg-transparent"
                 }`}
-                title="Drag to resize Files & Outline (double-click to reset)"
+                title="Drag to resize Files & Outline (double-click to reset to 30%)"
               >
                 <div className="w-10 h-0.5 rounded-full bg-white/15 group-hover:bg-white/40 transition-colors" />
               </div>
             )}
 
-            {/* ── Modern Premium Outline Accordion (Internally Scrollable) ── */}
+            {/* ── Modern Premium Outline Accordion (Internally Scrollable, 30% from bottom) ── */}
             <div
-              className={`border-t border-white/5 flex flex-col min-h-0 ${
-                isOutlineOpen ? "flex-1 overflow-hidden pt-2" : "shrink-0 pt-2"
+              style={isOutlineOpen ? { height: `${outlinePercent}%` } : undefined}
+              className={`border-t border-white/5 flex flex-col min-h-0 shrink-0 ${
+                isOutlineOpen ? "overflow-hidden pt-2" : "pt-2"
               }`}
             >
               {/* Header */}
@@ -2109,6 +2307,13 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             </button>
           </div>
         </div>
+
+        {/* ── LaTeX Formatting Toolbar (Overleaf style) ── */}
+        <EditorToolbar
+          onWrap={handleToolbarWrap}
+          onInsert={handleToolbarInsert}
+          onToggleComment={handleToolbarToggleComment}
+        />
 
         {/* VS Code Monaco Editor Area */}
         <div className="flex-1 w-full h-full overflow-hidden relative">
@@ -2421,27 +2626,161 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       >
         {/* Preview Header */}
         <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#141414]">
-          {/* Compiled Status Pill */}
-          <button
-            onClick={() => handleRecompile()}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-[#1e1e1e] hover:bg-[#252525] text-zinc-200 text-xs transition-colors cursor-pointer shadow-sm"
-          >
-            {isCompiling ? (
-              <RotateCw className="w-3.5 h-3.5 text-zinc-400 animate-spin" />
-            ) : compileStatus === "error" ? (
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-            ) : (
-              <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5]" />
+          {/* Split Recompile Button + Dropdown */}
+          <div ref={recompileMenuRef} className="relative">
+            <div className="flex items-center rounded-full border border-white/10 bg-[#1e1e1e] shadow-sm overflow-hidden">
+              <button
+                type="button"
+                onClick={() => handleRecompile()}
+                disabled={isCompiling}
+                style={{ paddingLeft: "12px", paddingRight: "12px", paddingTop: "5px", paddingBottom: "5px" }}
+                className="flex items-center gap-2 hover:bg-[#282828] text-zinc-200 text-xs transition-colors cursor-pointer disabled:opacity-70"
+                title="Recompile (Ctrl+S)"
+              >
+                {isCompiling ? (
+                  <RotateCw className="w-3.5 h-3.5 text-zinc-400 animate-spin shrink-0" />
+                ) : compileStatus === "error" ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 text-emerald-400 stroke-[2.5] shrink-0" />
+                )}
+                <span>
+                  {isCompiling
+                    ? "Compiling..."
+                    : compileStatus === "error"
+                    ? "Error"
+                    : "Recompile"}
+                </span>
+              </button>
+              <div className="w-px h-4 bg-white/10 shrink-0" />
+              <button
+                type="button"
+                onClick={() => setShowRecompileMenu((prev) => !prev)}
+                style={{ paddingLeft: "9px", paddingRight: "11px", paddingTop: "5px", paddingBottom: "5px" }}
+                className={`hover:bg-[#282828] text-zinc-400 hover:text-white transition-colors cursor-pointer flex items-center justify-center ${
+                  showRecompileMenu ? "bg-[#282828] text-white" : ""
+                }`}
+                title="Compiler options"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {showRecompileMenu && (
+              <div
+                style={{ width: "276px", padding: "10px", backgroundColor: "#181818" }}
+                className="absolute left-0 top-full mt-2 rounded-2xl bg-[#181818] border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.85)] z-50 text-[12.5px] text-zinc-200 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100"
+              >
+                {/* Auto compile */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !autoCompile;
+                    setAutoCompile(next);
+                    localStorage.setItem("coral_auto_compile", String(next));
+                    setShowRecompileMenu(false);
+                    if (next) handleRecompile();
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors cursor-pointer flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                      {autoCompile && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                    </span>
+                    <span className="font-medium">Auto compile</span>
+                  </div>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+                      autoCompile
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : "bg-white/5 text-zinc-500"
+                    }`}
+                  >
+                    {autoCompile ? "On" : "Off"}
+                  </span>
+                </button>
+
+                <div className="h-px bg-white/[0.07] my-1.5 mx-1" />
+                <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Speed
+                </div>
+
+                {/* Skip images (draft mode) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !draftMode;
+                    setDraftMode(next);
+                    localStorage.setItem("coral_draft_mode", String(next));
+                    setShowRecompileMenu(false);
+                    handleRecompile({ draftModeOverride: next });
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                    {draftMode && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                  </span>
+                  <span>Skip images (draft mode)</span>
+                </button>
+
+                <div className="h-px bg-white/[0.07] my-1.5 mx-1" />
+                <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  On error
+                </div>
+
+                {/* Stop on first error */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStopOnFirstError(true);
+                    localStorage.setItem("coral_stop_on_error", "true");
+                    setShowRecompileMenu(false);
+                    handleRecompile({ stopOnErrorOverride: true });
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                    {stopOnFirstError && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                  </span>
+                  <span>Stop on first error</span>
+                </button>
+
+                {/* Try to compile despite errors */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStopOnFirstError(false);
+                    localStorage.setItem("coral_stop_on_error", "false");
+                    setShowRecompileMenu(false);
+                    handleRecompile({ stopOnErrorOverride: false });
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors cursor-pointer flex items-center gap-3"
+                >
+                  <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                    {!stopOnFirstError && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                  </span>
+                  <span>Try to compile despite errors</span>
+                </button>
+
+                <div className="h-px bg-white/[0.07] my-1.5 mx-1" />
+
+                {/* Recompile from scratch */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRecompileMenu(false);
+                    handleRecompile({ cleanBuild: true });
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors cursor-pointer flex items-center gap-3 text-zinc-200 hover:text-white"
+                >
+                  <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                    <RotateCw className="w-3.5 h-3.5 text-zinc-400" />
+                  </span>
+                  <span>Recompile from scratch</span>
+                </button>
+              </div>
             )}
-            <span>
-              {isCompiling
-                ? "Compiling..."
-                : compileStatus === "error"
-                ? "Error"
-                : "Compiled"}
-            </span>
-            <ChevronDown className="w-3 h-3 text-zinc-400" />
-          </button>
+          </div>
 
           {/* Right Preview Controls */}
           <div className="flex items-center gap-3 text-zinc-400">

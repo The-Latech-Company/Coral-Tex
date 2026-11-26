@@ -56,9 +56,21 @@ async fn compile_latex(
     files: Option<HashMap<String, String>>,
     engine: Option<String>,
     root_file: Option<String>,
+    draft_mode: Option<bool>,
+    stop_on_error: Option<bool>,
+    clean_build: Option<bool>,
 ) -> Result<CompileResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        compile_latex_inner(project_id, code, files, engine, root_file)
+        compile_latex_inner(
+            project_id,
+            code,
+            files,
+            engine,
+            root_file,
+            draft_mode.unwrap_or(false),
+            stop_on_error.unwrap_or(true),
+            clean_build.unwrap_or(false),
+        )
     })
     .await
     .map_err(|e| format!("Compiler thread error: {}", e))?
@@ -70,6 +82,9 @@ fn compile_latex_inner(
     files: Option<HashMap<String, String>>,
     engine: Option<String>,
     root_file: Option<String>,
+    draft_mode: bool,
+    stop_on_error: bool,
+    clean_build: bool,
 ) -> Result<CompileResult, String> {
     let chosen_engine = engine.unwrap_or_else(|| "pdflatex".to_string());
     let mut chosen_root = root_file.unwrap_or_else(|| "main.tex".to_string());
@@ -103,6 +118,9 @@ fn compile_latex_inner(
         .unwrap_or("main");
 
     let work_dir: PathBuf = std::env::temp_dir().join("coral_builds").join(&project_id);
+    if clean_build && work_dir.exists() {
+        let _ = fs::remove_dir_all(&work_dir);
+    }
     fs::create_dir_all(&work_dir).map_err(|e| format!("Failed to create workspace: {}", e))?;
 
     // Helper to filter out temporary LaTeX compiler artifacts
@@ -166,16 +184,30 @@ fn compile_latex_inner(
     } else {
         code
     };
+    let final_code = if draft_mode {
+        if let Some(idx) = final_code.find("\\documentclass") {
+            let mut patched = String::with_capacity(final_code.len() + 40);
+            patched.push_str(&final_code[..idx]);
+            patched.push_str("\\PassOptionsToPackage{draft}{graphicx}");
+            patched.push_str(&final_code[idx..]);
+            patched
+        } else {
+            format!("\\PassOptionsToPackage{{draft}}{{graphicx}}{}", final_code)
+        }
+    } else {
+        final_code
+    };
     fs::write(&tex_file, final_code).map_err(|e| format!("Failed to write {}: {}", chosen_root, e))?;
 
     // Helper closure to invoke the chosen LaTeX compiler engine
     let run_latex = |engine: &str, file: &str, dir: &std::path::Path| -> Result<std::process::Output, std::io::Error> {
         let mut cmd = Command::new(engine);
         cmd.arg("-file-line-error")
-            .arg("-interaction=nonstopmode")
-            .arg("-halt-on-error")
-            .arg(file)
-            .current_dir(dir);
+            .arg("-interaction=nonstopmode");
+        if stop_on_error {
+            cmd.arg("-halt-on-error");
+        }
+        cmd.arg(file).current_dir(dir);
 
         #[cfg(windows)]
         {

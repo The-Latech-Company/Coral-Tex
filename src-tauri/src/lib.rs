@@ -144,7 +144,7 @@ fn compile_latex_inner(
             || l.ends_with(".dvi")
     };
 
-    // Write all project files if provided
+    // Write all project files if provided (skip unchanged files for speed)
     if let Some(file_map) = files.as_ref() {
         for (filename, content) in file_map {
             if is_build_artifact(&filename) {
@@ -160,9 +160,22 @@ fn compile_latex_inner(
                 if let Some(idx) = b64_part.find(";base64,") {
                     let raw_b64 = &b64_part[idx + 8..];
                     if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(raw_b64) {
+                        // Skip writing if file already exists with same size (binary assets rarely change)
+                        if let Ok(existing) = fs::metadata(&file_path) {
+                            if existing.len() == bytes.len() as u64 {
+                                continue;
+                            }
+                        }
                         let _ = fs::write(&file_path, bytes);
                         continue;
                     }
+                }
+            }
+
+            // Skip writing if text content is identical to what's on disk
+            if let Ok(existing) = fs::read_to_string(&file_path) {
+                if existing == *content {
+                    continue;
                 }
             }
 
@@ -197,13 +210,19 @@ fn compile_latex_inner(
     } else {
         final_code
     };
-    fs::write(&tex_file, final_code).map_err(|e| format!("Failed to write {}: {}", chosen_root, e))?;
+    fs::write(&tex_file, &final_code).map_err(|e| format!("Failed to write {}: {}", chosen_root, e))?;
 
     // Helper closure to invoke the chosen LaTeX compiler engine
-    let run_latex = |engine: &str, file: &str, dir: &std::path::Path| -> Result<std::process::Output, std::io::Error> {
+    // `draft_pass`: when true, uses -draftmode to skip PDF generation (faster intermediate passes)
+    let run_latex = |engine: &str, file: &str, dir: &std::path::Path, draft_pass: bool| -> Result<std::process::Output, std::io::Error> {
         let mut cmd = Command::new(engine);
         cmd.arg("-file-line-error")
-            .arg("-interaction=nonstopmode");
+            .arg("-interaction=batchmode")
+            .arg("-no-shell-escape");
+        if draft_pass && engine != "xelatex" && engine != "lualatex" {
+            // -draftmode skips PDF output — only produces .aux/.toc/.bbl (pdflatex only)
+            cmd.arg("-draftmode");
+        }
         if stop_on_error {
             cmd.arg("-halt-on-error");
         }
@@ -218,8 +237,8 @@ fn compile_latex_inner(
         cmd.output()
     };
 
-    // First compiler pass
-    let mut output = match run_latex(&chosen_engine, &chosen_root, &work_dir) {
+    // First compiler pass (draft: produce aux files only, skip PDF generation)
+    let mut output = match run_latex(&chosen_engine, &chosen_root, &work_dir, true) {
         Ok(out) => out,
         Err(err) => {
             return Ok(CompileResult {
@@ -283,31 +302,49 @@ fn compile_latex_inner(
 
         // Check if another pass is required to resolve citations or cross-references
         let combined_first = format!("{}\n{}", stdout_str, stderr_str);
+        let has_toc = final_code.contains("\\tableofcontents")
+            || final_code.contains("\\listoffigures")
+            || final_code.contains("\\listoftables");
         let needs_rerun = ran_bib
+            || has_toc
             || combined_first.contains("Rerun to get cross-references right")
+            || combined_first.contains("Rerun to get")
             || combined_first.contains("Citation")
             || combined_first.contains("undefined")
-            || combined_first.contains("Label(s) may have changed");
+            || combined_first.contains("Label(s) may have changed")
+            || combined_first.contains("No file");
 
         if needs_rerun {
-            // Second pass: resolves \cite, \ref, and Table of Contents
-            if let Ok(out2) = run_latex(&chosen_engine, &chosen_root, &work_dir) {
-                if out2.status.success() {
+            if ran_bib {
+                // Second pass (draft): resolve citations without generating PDF
+                if let Ok(out2) = run_latex(&chosen_engine, &chosen_root, &work_dir, true) {
+                    if out2.status.success() {
+                        // Third pass (final): generate the PDF with everything resolved
+                        if let Ok(out3) = run_latex(&chosen_engine, &chosen_root, &work_dir, false) {
+                            stdout_str = String::from_utf8_lossy(&out3.stdout).to_string();
+                            stderr_str = String::from_utf8_lossy(&out3.stderr).to_string();
+                            output = out3;
+                        }
+                    } else {
+                        stdout_str = String::from_utf8_lossy(&out2.stdout).to_string();
+                        stderr_str = String::from_utf8_lossy(&out2.stderr).to_string();
+                        output = out2;
+                    }
+                }
+            } else {
+                // Second pass (final): resolves TOC, \ref, cross-references and generates PDF
+                if let Ok(out2) = run_latex(&chosen_engine, &chosen_root, &work_dir, false) {
                     stdout_str = String::from_utf8_lossy(&out2.stdout).to_string();
                     stderr_str = String::from_utf8_lossy(&out2.stderr).to_string();
                     output = out2;
-
-                    // If bibtex was executed, run third pass to finalize citation callouts
-                    if ran_bib {
-                        if let Ok(out3) = run_latex(&chosen_engine, &chosen_root, &work_dir) {
-                            if out3.status.success() {
-                                stdout_str = String::from_utf8_lossy(&out3.stdout).to_string();
-                                stderr_str = String::from_utf8_lossy(&out3.stderr).to_string();
-                                output = out3;
-                            }
-                        }
-                    }
                 }
+            }
+        } else {
+            // No rerun needed — do a single final pass to generate the PDF
+            if let Ok(out_final) = run_latex(&chosen_engine, &chosen_root, &work_dir, false) {
+                stdout_str = String::from_utf8_lossy(&out_final.stdout).to_string();
+                stderr_str = String::from_utf8_lossy(&out_final.stderr).to_string();
+                output = out_final;
             }
         }
     }
@@ -354,22 +391,24 @@ fn compile_latex_inner(
         if let Ok(read_dir) = fs::read_dir(&work_dir) {
             for entry in read_dir.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if (name.starts_with("page-") || name.starts_with("thumb-")) && name.ends_with(".png") {
+                if (name.starts_with("page-") || name.starts_with("thumb-"))
+                    && (name.ends_with(".png") || name.ends_with(".jpg"))
+                {
                     let _ = fs::remove_file(entry.path());
                 }
             }
         }
 
-        // Render preview pages at 120 DPI for responsive, high-speed preview
+        // Render preview pages at 120 DPI using JPEG (faster encoding, smaller IPC payload)
         let mut ppm_cmd = Command::new("pdftoppm");
         ppm_cmd
-            .arg("-png")
+            .arg("-jpeg")
+            .arg("-jpegopt")
+            .arg("quality=80,progressive=y")
             .arg("-r")
             .arg("120")
             .arg("-f")
             .arg("1")
-            .arg("-l")
-            .arg("20")
             .arg(&target_pdf)
             .arg("page")
             .current_dir(&work_dir);
@@ -387,8 +426,9 @@ fn compile_latex_inner(
         if let Ok(read_dir) = fs::read_dir(&work_dir) {
             for entry in read_dir.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("page-") && name.ends_with(".png") {
-                    let num_str = &name[5..name.len() - 4];
+                if name.starts_with("page-") && (name.ends_with(".png") || name.ends_with(".jpg")) {
+                    let ext_len = if name.ends_with(".jpg") { 4 } else { 4 };
+                    let num_str = &name[5..name.len() - ext_len];
                     if let Ok(n) = num_str.parse::<u32>() {
                         page_files.push((n, entry.path()));
                     }
@@ -398,7 +438,7 @@ fn compile_latex_inner(
         page_files.sort_by_key(|(n, _)| *n);
 
         let mut page_images = Vec::new();
-        for (_, path) in page_files.into_iter().take(25) {
+        for (_, path) in page_files.into_iter() {
             if let Ok(bytes) = fs::read(&path) {
                 page_images.push(base64::engine::general_purpose::STANDARD.encode(&bytes));
             }

@@ -1315,7 +1315,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
     const timer = setTimeout(() => {
       handleRecompile();
-    }, 1200);
+    }, 2000);
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2828,7 +2828,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={`data:image/png;base64,${pageBase64}`}
+                    src={`data:image/jpeg;base64,${pageBase64}`}
                     alt={`Page ${idx + 1}`}
                     className="w-full max-w-[720px] h-auto block select-none rounded-[2px]"
                   />

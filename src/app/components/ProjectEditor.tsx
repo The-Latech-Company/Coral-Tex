@@ -34,6 +34,12 @@ import {
   ExternalLink,
   ListTree,
   Hash,
+  Sparkles,
+  Files,
+  History,
+  Bell,
+  Bug,
+  FolderPlus,
 } from "lucide-react";
 import AiSettingsDialog from "./AiSettingsDialog";
 import TreeView from "./TreeView";
@@ -48,6 +54,7 @@ import {
   executeAiCompletion,
   extractLatexSnippet,
 } from "@/lib/ai";
+import { registerLatexIntelliSense } from "@/lib/latexIntelliSense";
 
 interface Project {
   id: string;
@@ -85,8 +92,34 @@ interface FileTreeNode {
   file?: ProjectFile;
 }
 
-function buildFileTree(files: ProjectFile[]): FileTreeNode[] {
+function buildFileTree(files: ProjectFile[], extraFolders: string[] = []): FileTreeNode[] {
   const root: FileTreeNode[] = [];
+
+  const ensureFolder = (folderPath: string) => {
+    const normalized = folderPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!normalized) return;
+    const parts = normalized.split("/").filter(Boolean);
+    let currentLevel = root;
+    let currentPath = "";
+    for (const part of parts) {
+      currentPath = currentPath ? `${currentPath}/${part}` : part;
+      let folderNode = currentLevel.find((n) => n.isFolder && n.name === part);
+      if (!folderNode) {
+        folderNode = {
+          name: part,
+          fullPath: currentPath,
+          isFolder: true,
+          children: [],
+        };
+        currentLevel.push(folderNode);
+      }
+      currentLevel = folderNode.children!;
+    }
+  };
+
+  for (const folder of extraFolders) {
+    ensureFolder(folder);
+  }
 
   for (const file of files) {
     const normalizedName = file.name.replace(/\\/g, "/");
@@ -430,7 +463,13 @@ function findRootTexDocument(
 }
 
 export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
-  const [activeTab, setActiveTab] = useState<"files" | "chats">("files");
+  const [activeTab, setActiveTab] = useState<
+    "chats" | "files" | "search" | "history" | "notifications" | "debug"
+  >("files");
+  const [projectSearchQuery, setProjectSearchQuery] = useState("");
+  const [compileHistory, setCompileHistory] = useState<
+    { id: string; timestamp: number; success: boolean; label: string; files: ProjectFile[] }[]
+  >([]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isOutlineOpen, setIsOutlineOpen] = useState(true);
   const [outlineFilter, setOutlineFilter] = useState("");
@@ -757,16 +796,21 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [activeOverlayMessage, setActiveOverlayMessage] = useState<ChatMessage | null>(null);
   const [showClearChatsModal, setShowClearChatsModal] = useState(false);
 
-  // File management
+  // File & folder management
   const storageKey = `coral_project_files_${project.id}`;
+  const foldersStorageKey = `coral_project_folders_${project.id}`;
   const [files, setFiles] = useState<ProjectFile[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
   const [isFilesLoaded, setIsFilesLoaded] = useState(false);
   const [activeFileName, setActiveFileName] = useState<string>("");
   const [isCreatingFile, setIsCreatingFile] = useState(false);
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [isSearchingFiles, setIsSearchingFiles] = useState(false);
   const [newFileNameInput, setNewFileNameInput] = useState("");
+  const [newFolderNameInput, setNewFolderNameInput] = useState("");
   const [fileFilter, setFileFilter] = useState("");
   const [fileToDelete, setFileToDelete] = useState<string | null>(null);
+  const [deleteIsFolder, setDeleteIsFolder] = useState(false);
 
   // Load files and cached PDF preview from IndexedDB
   useEffect(() => {
@@ -903,6 +947,12 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       handleRecompile(initialList);
     });
 
+    idbGet<string[]>(foldersStorageKey).then((savedFolders) => {
+      if (!isCancelled && Array.isArray(savedFolders)) {
+        setFolders(savedFolders);
+      }
+    });
+
     idbGet<string[]>(`coral_project_pages_${project.id}`).then((savedPages) => {
       if (!isCancelled && savedPages && savedPages.length > 0) {
         setPdfPages(savedPages);
@@ -949,6 +999,12 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const activeFile = files.find((f) => f.name === activeFileName) || files[0];
   const latexCode = activeFile ? activeFile.content : "";
 
+  // Keep live refs for Monaco IntelliSense providers (completion, hover, go-to-definition)
+  const filesRef = useRef<ProjectFile[]>(files);
+  filesRef.current = files;
+  const activeFileNameRef = useRef<string>(activeFileName);
+  activeFileNameRef.current = activeFileName;
+
   // Auto-save files to IndexedDB
   const updateActiveContent = (newContent: string) => {
     setFiles((prev) => {
@@ -962,12 +1018,13 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
   // Add new file inline in files panel
   const handleCreateFile = () => {
-    const raw = newFileNameInput.trim();
+    const raw = newFileNameInput.trim().replace(/\\/g, "/").replace(/^\/+/, "");
     if (!raw) {
       setIsCreatingFile(false);
       return;
     }
-    const name = raw.includes(".") ? raw : `${raw}.tex`;
+    const baseName = raw.split("/").pop() || raw;
+    const name = baseName.includes(".") ? raw : `${raw}.tex`;
     if (files.some((f) => f.name.toLowerCase() === name.toLowerCase())) {
       alert("A file with this name already exists.");
       return;
@@ -986,24 +1043,58 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     setIsCreatingFile(false);
   };
 
-  // Request delete file confirmation
-  const requestDeleteFile = (fileName: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    if (fileName === "main.tex") return;
-    setFileToDelete(fileName);
+  // Add new folder inline in files panel
+  const handleCreateFolder = () => {
+    const raw = newFolderNameInput.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!raw) {
+      setIsCreatingFolder(false);
+      return;
+    }
+    if (!folders.some((f) => f.toLowerCase() === raw.toLowerCase())) {
+      const nextFolders = [...folders, raw];
+      setFolders(nextFolders);
+      idbSet(foldersStorageKey, nextFolders);
+    }
+    setNewFolderNameInput("");
+    setIsCreatingFolder(false);
+  };
+
+  // Request delete file or folder confirmation
+  const requestDeleteFile = (targetPath: string, isFolder = false) => {
+    if (!isFolder && targetPath === "main.tex") return;
+    setFileToDelete(targetPath);
+    setDeleteIsFolder(isFolder);
   };
 
   // Confirm and execute delete
   const confirmDeleteFile = () => {
     if (!fileToDelete) return;
     const target = fileToDelete;
-    const nextFiles = files.filter((f) => f.name !== target);
-    setFiles(nextFiles);
-    idbSet(storageKey, nextFiles);
-    if (activeFileName === target) {
-      setActiveFileName(nextFiles[0]?.name || "");
+    if (deleteIsFolder) {
+      const prefix = `${target}/`;
+      const nextFiles = files.filter(
+        (f) => f.name !== target && !f.name.startsWith(prefix)
+      );
+      const nextFolders = folders.filter(
+        (fl) => fl !== target && !fl.startsWith(prefix)
+      );
+      setFiles(nextFiles);
+      setFolders(nextFolders);
+      idbSet(storageKey, nextFiles);
+      idbSet(foldersStorageKey, nextFolders);
+      if (activeFileName === target || activeFileName.startsWith(prefix)) {
+        setActiveFileName(nextFiles[0]?.name || "");
+      }
+    } else {
+      const nextFiles = files.filter((f) => f.name !== target);
+      setFiles(nextFiles);
+      idbSet(storageKey, nextFiles);
+      if (activeFileName === target) {
+        setActiveFileName(nextFiles[0]?.name || "");
+      }
     }
     setFileToDelete(null);
+    setDeleteIsFolder(false);
   };
 
   // Dynamic multi-file outline parsing in true document order
@@ -1255,6 +1346,16 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         if (result.success) {
           setCompileStatus("success");
           setErrorLine(null);
+          setCompileHistory((prev) => [
+            {
+              id: `snap-${Date.now()}`,
+              timestamp: Date.now(),
+              success: true,
+              label: `Compiled (${selectedEngine})`,
+              files: currentFiles.map((f) => ({ ...f })),
+            },
+            ...prev.slice(0, 14),
+          ]);
           // Clear error markers in Monaco
           if (monacoRef.current && editorRef.current) {
             const model = editorRef.current.getModel();
@@ -1685,6 +1786,22 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       },
     });
 
+    // Register LaTeX IntelliSense (autocomplete, citation/label hover, Ctrl+Click go-to-source)
+    registerLatexIntelliSense(monaco, {
+      getFiles: () => filesRef.current,
+      navigateTo: (targetFileName: string, lineNumber: number) => {
+        if (activeFileNameRef.current !== targetFileName) {
+          setActiveFileName(targetFileName);
+        }
+        setTimeout(() => {
+          if (!editorRef.current) return;
+          editorRef.current.revealLineInCenter(lineNumber);
+          editorRef.current.setPosition({ lineNumber, column: 1 });
+          editorRef.current.focus();
+        }, 70);
+      },
+    });
+
     // Custom theme "coral-dark" (VS Code dark palette tuned to #0e0e0e)
     monaco.editor.defineTheme("coral-dark", {
       base: "vs-dark",
@@ -1735,13 +1852,198 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     f.name.toLowerCase().includes(fileFilter.toLowerCase())
   );
 
+  const filteredFolders = folders.filter((fl) =>
+    fl.toLowerCase().includes(fileFilter.toLowerCase())
+  );
+
   const treeNodes = React.useMemo(() => {
-    return buildFileTree(filteredFiles);
-  }, [filteredFiles]);
+    return buildFileTree(filteredFiles, filteredFolders);
+  }, [filteredFiles, filteredFolders]);
+
+  const projectSearchResults = React.useMemo(() => {
+    const q = projectSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const matches: { fileName: string; lineNumber: number; lineText: string }[] = [];
+    for (const f of files) {
+      if (f.content.startsWith("data:")) continue;
+      const content = f.name === activeFileName ? latexCode : f.content;
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].toLowerCase().includes(q)) {
+          matches.push({
+            fileName: f.name,
+            lineNumber: i + 1,
+            lineText: lines[i].trim(),
+          });
+          if (matches.length >= 100) return matches;
+        }
+      }
+    }
+    return matches;
+  }, [files, activeFileName, latexCode, projectSearchQuery]);
+
+  const parsedDiagnostics = React.useMemo(() => {
+    if (!compileLogs) return [];
+    const items: { level: "error" | "warning"; message: string; line?: number }[] = [];
+    for (const rawLine of compileLogs.split("\n")) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const lineMatch = line.match(/(?:\.tex:(\d+):|line (\d+)|l\.(\d+))/);
+      const lineNum = lineMatch ? Number(lineMatch[1] || lineMatch[2] || lineMatch[3]) : undefined;
+      if (line.startsWith("!") || line.includes(": error:")) {
+        items.push({ level: "error", message: line.replace(/^!\s*/, ""), line: lineNum });
+      } else if (
+        line.includes("Warning:") ||
+        line.startsWith("Overfull ") ||
+        line.startsWith("Underfull ")
+      ) {
+        items.push({ level: "warning", message: line, line: lineNum });
+      }
+      if (items.length >= 60) break;
+    }
+    return items;
+  }, [compileLogs]);
+
+  const handleActivityClick = (
+    tab: "chats" | "files" | "search" | "history" | "notifications" | "debug"
+  ) => {
+    if (sidebarOpen && activeTab === tab) {
+      setSidebarOpen(false);
+    } else {
+      setActiveTab(tab);
+      setSidebarOpen(true);
+    }
+  };
 
   return (
     <div className="flex flex-1 w-full h-full overflow-hidden bg-[#0d0d0d] text-zinc-100 select-none">
-      {/* ── 1. Left Sidebar ── */}
+      {/* ── 0. Vertical Activity Icon Rail ── */}
+      <nav
+        aria-label="Sidebar Navigation"
+        className="w-10 flex flex-col items-center justify-between py-2 bg-[#121212] border-r border-white/5 shrink-0 select-none z-20"
+      >
+        <div className="flex flex-col items-center gap-1 w-full px-1">
+          {/* Top Logo */}
+          <button
+            onClick={onBack}
+            title="Back to Projects"
+            className="w-7 h-7 rounded-lg flex items-center justify-center mb-1.5 hover:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/coralsvg.svg"
+              alt="Coral"
+              className="w-4 h-4 object-contain"
+            />
+          </button>
+
+          {/* 1. Files */}
+          <button
+            type="button"
+            onClick={() => handleActivityClick("files")}
+            title="Project Files & Outline"
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+              sidebarOpen && activeTab === "files"
+                ? "bg-white/[0.12] text-white shadow-sm"
+                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+            }`}
+          >
+            <Files className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+
+          {/* 2. Search */}
+          <button
+            type="button"
+            onClick={() => handleActivityClick("search")}
+            title="Search Across Project"
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+              sidebarOpen && activeTab === "search"
+                ? "bg-white/[0.12] text-white shadow-sm"
+                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+            }`}
+          >
+            <Search className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+
+          {/* 3. History */}
+          <button
+            type="button"
+            onClick={() => handleActivityClick("history")}
+            title="Compile History & Snapshots"
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+              sidebarOpen && activeTab === "history"
+                ? "bg-white/[0.12] text-white shadow-sm"
+                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+            }`}
+          >
+            <History className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+
+          {/* 4. Diagnostics / Notifications */}
+          <button
+            type="button"
+            onClick={() => handleActivityClick("notifications")}
+            title={`Diagnostics (${parsedDiagnostics.length})`}
+            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+              sidebarOpen && activeTab === "notifications"
+                ? "bg-white/[0.12] text-white shadow-sm"
+                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+            }`}
+          >
+            <Bell className="w-3.5 h-3.5" strokeWidth={1.75} />
+            {(compileStatus === "error" || parsedDiagnostics.length > 0) && (
+              <span
+                className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
+                  compileStatus === "error" ? "bg-rose-500" : "bg-amber-400"
+                }`}
+              />
+            )}
+          </button>
+
+          {/* 5. Compiler Logs / Debug */}
+          <button
+            type="button"
+            onClick={() => handleActivityClick("debug")}
+            title="Compiler Logs & Debug"
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+              sidebarOpen && activeTab === "debug"
+                ? "bg-white/[0.12] text-white shadow-sm"
+                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+            }`}
+          >
+            <Bug className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        {/* Bottom: AI / Chats + Collapse / Expand Toggle */}
+        <div className="flex flex-col items-center gap-1 w-full px-1">
+          <button
+            type="button"
+            onClick={() => handleActivityClick("chats")}
+            title={`Coral AI Chats${chatMessages.length > 0 ? ` (${chatMessages.length})` : ""}`}
+            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+              sidebarOpen && activeTab === "chats"
+                ? "bg-white/[0.12] text-white shadow-sm"
+                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
+            {chatMessages.length > 0 && !(sidebarOpen && activeTab === "chats") && (
+              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            title={sidebarOpen ? "Collapse Sidebar" : "Expand Sidebar"}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
+          >
+            <SidebarToggleIcon className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </nav>
+
+      {/* ── 1. Left Sidebar Panel ── */}
       {sidebarOpen && (
         <>
           <aside
@@ -1749,73 +2051,25 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             style={{ width: `${sidebarWidth}px` }}
             className="flex flex-col h-full p-3 bg-[#0d0d0d] shrink-0 border-r border-white/5 overflow-hidden select-none"
           >
-            {/* Top Fixed Section */}
-            <div className="flex flex-col shrink-0 pb-1">
-              {/* Top Header: Logo + Collapse & Back Buttons */}
-              <div className="flex items-center justify-between px-1.5 py-1">
-                <div className="flex items-center gap-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/coralsvg.svg"
-                    alt="Coral"
-                    className="w-6 h-6 object-contain"
-                  />
-                </div>
+            {/* Panel Header */}
+            <div className="flex items-center justify-between px-1 pb-2.5 mb-1.5 border-b border-white/5 shrink-0">
+              <span className="text-[11px] font-semibold tracking-wider uppercase text-zinc-300">
+                {activeTab === "files" && "Files"}
+                {activeTab === "chats" && `Coral AI${chatMessages.length > 0 ? ` (${chatMessages.length})` : ""}`}
+                {activeTab === "search" && "Search"}
+                {activeTab === "history" && "History"}
+                {activeTab === "notifications" && `Diagnostics${parsedDiagnostics.length > 0 ? ` (${parsedDiagnostics.length})` : ""}`}
+                {activeTab === "debug" && "Compiler Logs"}
+              </span>
 
-                <div className="flex items-center gap-1">
-                  {/* Round arrow Back to Projects button */}
-                  <button
-                    onClick={onBack}
-                    title="Back to Projects"
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                  </button>
-
-                  {/* Sidebar Collapse Button */}
-                  <button
-                    onClick={() => setSidebarOpen(false)}
-                    title="Collapse Sidebar"
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                  >
-                    <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Files / Chats Tab Switcher + Action Icons */}
-              <div className="flex items-center justify-between px-2 pt-3.5 mt-1.5 border-b border-white/5 pb-2.5">
-              <div className="flex items-center gap-4 text-xs font-medium">
-                <button
-                  onClick={() => setActiveTab("files")}
-                  className={`pb-0.5 cursor-pointer transition-colors ${
-                    activeTab === "files"
-                      ? "text-white border-b-2 border-white font-semibold"
-                      : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-                >
-                  Files
-                </button>
-                <button
-                  onClick={() => setActiveTab("chats")}
-                  className={`pb-0.5 cursor-pointer transition-colors ${
-                    activeTab === "chats"
-                      ? "text-white border-b-2 border-white font-semibold"
-                      : "text-zinc-500 hover:text-zinc-300"
-                  }`}
-                >
-                  Chats {chatMessages.length > 0 && `(${chatMessages.length})`}
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 text-zinc-400">
-                {activeTab === "files" ? (
+              <div className="flex items-center gap-1.5 text-zinc-400">
+                {activeTab === "files" && (
                   <>
                     <button
                       onClick={() => setIsSearchingFiles(!isSearchingFiles)}
-                      title="Search files"
-                      className={`transition-colors cursor-pointer p-0.5 ${
-                        isSearchingFiles ? "text-white" : "hover:text-white"
+                      title="Filter files"
+                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${
+                        isSearchingFiles ? "text-white bg-white/10" : "hover:text-white"
                       }`}
                     >
                       <Search className="w-3.5 h-3.5" />
@@ -1823,32 +2077,64 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     <button
                       onClick={() => {
                         setActiveTab("files");
+                        setIsCreatingFolder(false);
                         setIsCreatingFile(true);
                       }}
                       title="New File"
-                      className={`transition-colors cursor-pointer p-0.5 ${
-                        isCreatingFile ? "text-white" : "hover:text-white"
+                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${
+                        isCreatingFile ? "text-white bg-white/10" : "hover:text-white"
                       }`}
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
-                  </>
-                ) : (
-                  chatMessages.length > 0 && (
                     <button
-                      onClick={() => setShowClearChatsModal(true)}
-                      title="Clear chat history"
-                      className="transition-colors cursor-pointer p-0.5 text-zinc-500 hover:text-rose-400"
+                      onClick={() => {
+                        setActiveTab("files");
+                        setIsCreatingFile(false);
+                        setIsCreatingFolder(true);
+                      }}
+                      title="New Folder"
+                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${
+                        isCreatingFolder ? "text-white bg-white/10" : "hover:text-white"
+                      }`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <FolderPlus className="w-3.5 h-3.5" />
                     </button>
-                  )
+                  </>
+                )}
+                {activeTab === "chats" && chatMessages.length > 0 && (
+                  <button
+                    onClick={() => setShowClearChatsModal(true)}
+                    title="Clear chat history"
+                    className="transition-colors cursor-pointer p-1 rounded hover:bg-white/10 text-zinc-500 hover:text-rose-400"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {activeTab === "history" && (
+                  <button
+                    onClick={() =>
+                      setCompileHistory((prev) => [
+                        {
+                          id: `snap-${Date.now()}`,
+                          timestamp: Date.now(),
+                          success: compileStatus === "success",
+                          label: "Manual Snapshot",
+                          files: files.map((f) => ({ ...f })),
+                        },
+                        ...prev.slice(0, 14),
+                      ])
+                    }
+                    title="Save manual snapshot"
+                    className="transition-colors cursor-pointer p-1 rounded hover:bg-white/10 hover:text-white"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
                 )}
               </div>
             </div>
-            </div>
 
-            {/* ── Files / Chats Tab Content Panel (Internally Scrollable) ── */}
+            {/* ── Active Sidebar Panel Content (Internally Scrollable) ── */}
             <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
               {activeTab === "files" ? (
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -1872,6 +2158,37 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                           <X className="w-3 h-3" />
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {/* Inline New Folder Creator Row */}
+                  {isCreatingFolder && (
+                    <div className="flex items-center gap-2 px-2.5 py-1.5 mb-1.5 rounded-lg bg-[#1e1e1e] border border-white/20 shadow-sm text-xs shrink-0">
+                      <Folder className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                      <input
+                        type="text"
+                        autoFocus
+                        placeholder="folder/name"
+                        value={newFolderNameInput}
+                        onChange={(e) => setNewFolderNameInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleCreateFolder();
+                          } else if (e.key === "Escape") {
+                            setIsCreatingFolder(false);
+                            setNewFolderNameInput("");
+                          }
+                        }}
+                        onBlur={() => {
+                          if (!newFolderNameInput.trim()) {
+                            setIsCreatingFolder(false);
+                          } else {
+                            handleCreateFolder();
+                          }
+                        }}
+                        className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 outline-none font-mono"
+                      />
                     </div>
                   )}
 
@@ -1912,11 +2229,16 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                       nodes={treeNodes}
                       selectedId={activeFileName}
                       onSelect={(path) => setActiveFileName(path)}
-                      onDelete={(path) => requestDeleteFile(path)}
+                      onDelete={(path, isFolder) => requestDeleteFile(path, isFolder)}
+                      onNewFileInFolder={(folderPath) => {
+                        setIsCreatingFolder(false);
+                        setNewFileNameInput(`${folderPath}/`);
+                        setIsCreatingFile(true);
+                      }}
                     />
                   </div>
                 </div>
-              ) : (
+              ) : activeTab === "chats" ? (
                 /* Chats History Tab - Internally Scrollable */
                 <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 overscroll-contain touch-pan-y space-y-3 pt-1">
                   {chatMessages.length === 0 ? (
@@ -2009,11 +2331,198 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     })
                   )}
                 </div>
+              ) : activeTab === "search" ? (
+                /* Project-Wide Search Panel */
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden pt-1">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 mb-2 rounded-lg bg-[#181818] border border-white/10 text-xs shrink-0">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="Search in all files..."
+                      value={projectSearchQuery}
+                      onChange={(e) => setProjectSearchQuery(e.target.value)}
+                      className="w-full bg-transparent text-xs text-white placeholder:text-zinc-500 outline-none"
+                    />
+                    {projectSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setProjectSearchQuery("")}
+                        className="text-zinc-500 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 space-y-1">
+                    {!projectSearchQuery.trim() ? (
+                      <p className="text-[11px] text-zinc-500 text-center py-6">
+                        Type to search across all project files.
+                      </p>
+                    ) : projectSearchResults.length === 0 ? (
+                      <p className="text-[11px] text-zinc-500 text-center py-6">
+                        No matches found.
+                      </p>
+                    ) : (
+                      projectSearchResults.map((hit, idx) => (
+                        <button
+                          key={`${hit.fileName}-${hit.lineNumber}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            if (activeFileName !== hit.fileName) {
+                              setActiveFileName(hit.fileName);
+                            }
+                            setTimeout(() => {
+                              if (!editorRef.current) return;
+                              editorRef.current.revealLineInCenter(hit.lineNumber);
+                              editorRef.current.setPosition({
+                                lineNumber: hit.lineNumber,
+                                column: 1,
+                              });
+                              editorRef.current.focus();
+                            }, 70);
+                          }}
+                          className="w-full text-left p-2 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer border border-transparent hover:border-white/5"
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400 mb-0.5">
+                            <span className="truncate text-zinc-300">{hit.fileName}</span>
+                            <span className="shrink-0 ml-2">L{hit.lineNumber}</span>
+                          </div>
+                          <p className="text-[11px] text-zinc-400 font-mono truncate">
+                            {hit.lineText}
+                          </p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ) : activeTab === "history" ? (
+                /* Compile History & Snapshots Panel */
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 space-y-2 pt-1">
+                  {compileHistory.length === 0 ? (
+                    <div className="py-8 px-3 text-center flex flex-col items-center">
+                      <History className="w-5 h-5 text-zinc-600 mb-2 opacity-50" />
+                      <p className="text-xs text-zinc-300 font-medium">No snapshots yet</p>
+                      <p className="text-[11px] text-zinc-500 mt-1">
+                        Successful compiles and manual snapshots (+) appear here.
+                      </p>
+                    </div>
+                  ) : (
+                    compileHistory.map((snap) => (
+                      <div
+                        key={snap.id}
+                        className="p-2.5 rounded-xl bg-[#141414] border border-white/5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-zinc-200">{snap.label}</span>
+                          <span className="text-[10px] font-mono text-zinc-500">
+                            {new Date(snap.timestamp).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                            })}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-zinc-500">
+                          <span>{snap.files.length} files</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFiles(snap.files);
+                              idbSet(storageKey, snap.files);
+                              handleRecompile(snap.files);
+                            }}
+                            className="text-[10px] px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-zinc-200 transition-colors cursor-pointer"
+                          >
+                            Restore
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : activeTab === "notifications" ? (
+                /* Diagnostics & Warnings Panel */
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 space-y-1.5 pt-1">
+                  {parsedDiagnostics.length === 0 ? (
+                    <div className="py-8 px-3 text-center flex flex-col items-center">
+                      <Check className="w-5 h-5 text-emerald-500/70 mb-2" />
+                      <p className="text-xs text-zinc-300 font-medium">No issues detected</p>
+                      <p className="text-[11px] text-zinc-500 mt-1">
+                        Warnings and errors from your last build appear here.
+                      </p>
+                    </div>
+                  ) : (
+                    parsedDiagnostics.map((diag, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          if (diag.line && editorRef.current) {
+                            editorRef.current.revealLineInCenter(diag.line);
+                            editorRef.current.setPosition({ lineNumber: diag.line, column: 1 });
+                            editorRef.current.focus();
+                          }
+                        }}
+                        className={`w-full text-left p-2 rounded-lg border text-[11px] leading-snug transition-colors cursor-pointer ${
+                          diag.level === "error"
+                            ? "bg-rose-950/30 border-rose-500/20 text-rose-200 hover:bg-rose-950/50"
+                            : "bg-amber-950/20 border-amber-500/15 text-amber-200/90 hover:bg-amber-950/35"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono mb-0.5 opacity-80">
+                          <span className="uppercase">{diag.level}</span>
+                          {diag.line && <span>L{diag.line}</span>}
+                        </div>
+                        <p className="break-words">{diag.message}</p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : (
+                /* Compiler Logs / Debug Panel */
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden pt-1">
+                  <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-2 px-1 shrink-0">
+                    <span>
+                      Status:{" "}
+                      <strong
+                        className={
+                          compileStatus === "error"
+                            ? "text-rose-400"
+                            : compileStatus === "success"
+                            ? "text-emerald-400"
+                            : "text-zinc-300"
+                        }
+                      >
+                        {compileStatus}
+                      </strong>
+                    </span>
+                    {errorLine && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!editorRef.current) return;
+                          editorRef.current.revealLineInCenter(errorLine);
+                          editorRef.current.setPosition({ lineNumber: errorLine, column: 1 });
+                          editorRef.current.focus();
+                        }}
+                        className="text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 cursor-pointer font-mono"
+                      >
+                        Jump L{errorLine}
+                      </button>
+                    )}
+                  </div>
+                  <pre className="flex-1 min-h-0 overflow-auto custom-scrollbar p-2 rounded-lg bg-[#090909] border border-white/5 text-[10.5px] font-mono text-zinc-400 whitespace-pre-wrap break-words select-text">
+                    {compileLogs || "No compiler logs yet. Press Ctrl+S or Recompile to build."}
+                  </pre>
+                </div>
               )}
             </div>
 
-            {/* Draggable Divider between Files and Outline */}
-            {isOutlineOpen && (
+            {/* Draggable Divider + Outline Accordion (only on Files tab) */}
+            {activeTab === "files" && (
+              <>
+                {isOutlineOpen && (
               <div
                 onMouseDown={startResizingFiles}
                 onDoubleClick={() => {
@@ -2236,6 +2745,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 </div>
               )}
             </div>
+              </>
+            )}
           </aside>
 
           {/* Left Resize Handle (Sidebar divider) */}
@@ -2345,6 +2856,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               matchBrackets: "always",
               renderLineHighlight: "all",
               suggestOnTriggerCharacters: true,
+              quickSuggestions: { other: "on", comments: "off", strings: "on" },
+              snippetSuggestions: "inline",
+              hover: { enabled: "on", delay: 200 },
+              links: true,
               tabSize: 2,
               padding: { top: 12, bottom: 12 },
             }}
@@ -2930,7 +3445,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: "rgba(0, 0, 0, 0.75)", backdropFilter: "blur(4px)" }}
-          onClick={() => setFileToDelete(null)}
+          onClick={() => {
+            setFileToDelete(null);
+            setDeleteIsFolder(false);
+          }}
         >
           <div
             style={{
@@ -2965,14 +3483,14 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               </div>
               <div style={{ flex: 1 }}>
                 <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#ffffff", letterSpacing: "-0.01em" }}>
-                  Delete File
+                  {deleteIsFolder ? "Delete Folder" : "Delete File"}
                 </h3>
                 <p style={{ margin: "6px 0 0 0", fontSize: "12.5px", lineHeight: "19px", color: "#a1a1aa" }}>
                   Are you sure you want to permanently delete{" "}
                   <span style={{ color: "#ffffff", fontFamily: "monospace", fontWeight: 600 }}>
                     {fileToDelete}
                   </span>
-                  ? This action cannot be undone.
+                  {deleteIsFolder ? " and all files inside it" : ""}? This action cannot be undone.
                 </p>
               </div>
             </div>
@@ -2990,7 +3508,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             >
               <button
                 type="button"
-                onClick={() => setFileToDelete(null)}
+                onClick={() => {
+            setFileToDelete(null);
+            setDeleteIsFolder(false);
+          }}
                 style={{
                   padding: "8px 20px",
                   borderRadius: "9999px",

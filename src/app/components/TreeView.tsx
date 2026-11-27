@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export interface TreeNode {
@@ -48,13 +48,15 @@ export function TreeView({
   selectedId,
   onSelect,
   onDelete,
+  onNewFileInFolder,
   className,
 }: {
   nodes: TreeNode[];
   label?: string;
   selectedId?: string;
   onSelect?: (path: string) => void;
-  onDelete?: (path: string) => void;
+  onDelete?: (path: string, isFolder?: boolean) => void;
+  onNewFileInFolder?: (folderPath: string) => void;
   className?: string;
 }) {
   const group = useId();
@@ -177,6 +179,12 @@ export function TreeView({
       case " ":
         activate(item);
         break;
+      case "Delete":
+      case "Backspace":
+        if (onDelete && (item.folder || item.id !== "main.tex")) {
+          onDelete(item.id, item.folder);
+        }
+        break;
       default:
         if (
           e.key.length !== 1 ||
@@ -230,12 +238,12 @@ export function TreeView({
             onClick={() => activate(item)}
             style={{ paddingLeft: `${ROW_PAD + depth * INDENT}px` }}
             className={cn(
-              "group relative flex h-7 cursor-pointer items-center gap-1.5 rounded-lg pr-2 text-[12.5px] transition-all duration-150 ease-out select-none",
+              "group relative z-10 flex h-7 cursor-pointer items-center gap-1.5 rounded-lg pr-2 text-[12.5px] transition-all duration-150 ease-out select-none",
               isSelected
-                ? "bg-[#252525] text-white font-medium"
+                ? "bg-[#252525] text-white font-medium shadow-sm"
                 : item.folder
-                ? "text-zinc-300 hover:text-white hover:bg-white/5"
-                : "text-zinc-400 hover:text-zinc-100 hover:bg-white/5"
+                ? "text-zinc-300 hover:text-white hover:bg-white/[0.05]"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.05]"
             )}
           >
             {/* Chevron column for folders */}
@@ -245,12 +253,12 @@ export function TreeView({
                   viewBox="0 0 16 16"
                   aria-hidden
                   className={cn(
-                    "size-3 transition-transform duration-200 ease-out",
+                    "size-3 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
                     isOpen ? "rotate-90 text-zinc-300" : "rotate-0 text-zinc-500"
                   )}
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth={2}
+                  strokeWidth={1.8}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
@@ -259,12 +267,12 @@ export function TreeView({
               )}
             </span>
 
-            {/* Folder or File SVG Icon */}
+            {/* Folder (open/closed) or File SVG Icon */}
             <svg
               viewBox="0 0 16 16"
               aria-hidden
               className={cn(
-                "relative size-3.5 shrink-0 transition-colors",
+                "relative size-3.5 shrink-0 transition-colors duration-150",
                 isSelected
                   ? "text-zinc-100"
                   : item.folder
@@ -280,7 +288,14 @@ export function TreeView({
               strokeLinejoin="round"
             >
               {item.folder ? (
-                <path d="M2.25 4.5A1.25 1.25 0 0 1 3.5 3.25h2.6l1.4 1.5h5a1.25 1.25 0 0 1 1.25 1.25v5.5a1.25 1.25 0 0 1-1.25 1.25h-9A1.25 1.25 0 0 1 2.25 11.5z" />
+                isOpen ? (
+                  <>
+                    <path d="M2.25 4.5A1.25 1.25 0 0 1 3.5 3.25h2.4l1.25 1.35h4.6a1.25 1.25 0 0 1 1.25 1.25v1.15H3.9a1.25 1.25 0 0 0-1.2.92L2 11.25V4.5z" />
+                    <path d="M2.2 11.75 3.25 7.4a1 1 0 0 1 .97-.75h9.53a.9.9 0 0 1 .87 1.13l-.98 3.85a1.25 1.25 0 0 1-1.21.94H3.2a1 1 0 0 1-1-1.25z" />
+                  </>
+                ) : (
+                  <path d="M2.25 4.5A1.25 1.25 0 0 1 3.5 3.25h2.6l1.4 1.5h5a1.25 1.25 0 0 1 1.25 1.25v5.5a1.25 1.25 0 0 1-1.25 1.25h-9A1.25 1.25 0 0 1 2.25 11.5z" />
+                )
               ) : (
                 <path d="M4.25 2.25h4.5l3 3v7.25a1.25 1.25 0 0 1-1.25 1.25h-6.25A1.25 1.25 0 0 1 3 12.5v-9a1.25 1.25 0 0 1 1.25-1.25zM8.5 2.5v3h3" />
               )}
@@ -291,36 +306,52 @@ export function TreeView({
               {node.name}
             </span>
 
-            {/* File actions: delete button on hover */}
-            {!item.folder && onDelete && item.id !== "main.tex" && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(item.id);
-                }}
-                title={`Delete ${node.name}`}
-                className="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-zinc-500 transition-opacity p-0.5 ml-auto cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            )}
+            {/* Folder & File actions on hover */}
+            <div className="ml-auto flex items-center gap-0.5 shrink-0">
+              {item.folder && onNewFileInFolder && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setFolder(item.id, true);
+                    onNewFileInFolder(item.id);
+                  }}
+                  title={`New file in ${node.name}`}
+                  className="opacity-0 group-hover:opacity-100 hover:text-white text-zinc-500 transition-opacity p-0.5 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              )}
+              {onDelete && (item.folder || item.id !== "main.tex") && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(item.id, item.folder);
+                  }}
+                  title={`Delete ${node.name}`}
+                  className="opacity-0 group-hover:opacity-100 hover:text-rose-400 text-zinc-500 transition-opacity p-0.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Children and Indentation Guide Lines */}
           {node.children && node.children.length > 0 && (
             <Collapse open={isOpen}>
-              <ul role="group" className="relative pl-0 m-0">
-                {render(node.children, depth + 1, id)}
-                {/* 1px Indentation guide line positioned under the parent's chevron */}
+              <ul role="group" className="relative pl-0 m-0 pt-0.5">
+                {/* 1px Indentation guide line positioned behind rows under the parent's chevron */}
                 <span
                   aria-hidden
                   style={{ left: `${ROW_PAD + depth * INDENT + 6.5}px` }}
                   className={cn(
-                    "pointer-events-none absolute inset-y-0 w-px transition-colors duration-150 ease-out",
-                    selectedFolder === id ? "bg-white/20" : "bg-white/5"
+                    "pointer-events-none absolute top-1 bottom-1 z-0 w-px rounded-full transition-colors duration-200 ease-out",
+                    selectedFolder === id ? "bg-white/15" : "bg-white/[0.06]"
                   )}
                 />
+                {render(node.children, depth + 1, id)}
               </ul>
             </Collapse>
           )}
@@ -340,7 +371,7 @@ export function TreeView({
   );
 }
 
-// Smooth grid-rows transition for collapsible folders
+// Smooth grid-rows + slide-fade transition for collapsible folders
 function Collapse({
   open,
   children,
@@ -348,31 +379,19 @@ function Collapse({
   open: boolean;
   children: React.ReactNode;
 }) {
-  const [settledAt, setSettledAt] = useState(open);
-  const settled = open && settledAt === open;
-
   return (
     <div
-      onTransitionEnd={(e) => {
-        if (
-          e.target === e.currentTarget &&
-          e.propertyName === "grid-template-rows"
-        ) {
-          setSettledAt(open);
-        }
-      }}
       className={cn(
-        "grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+        "grid transition-[grid-template-rows] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
         open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
       )}
     >
       <div
         className={cn(
-          "min-h-0 transition-[opacity,filter] ease-out",
-          settled ? "overflow-visible" : "overflow-hidden",
+          "min-h-0 overflow-hidden transition-[opacity,transform] duration-[200ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
           open
-            ? "opacity-100 blur-[0px] duration-200 delay-50"
-            : "opacity-0 blur-[2px] duration-120"
+            ? "opacity-100 translate-y-0"
+            : "opacity-0 -translate-y-1 pointer-events-none"
         )}
       >
         {children}

@@ -170,7 +170,7 @@ export default function Home() {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [activeNav, setActiveNav] = useState<"projects" | "settings">("projects");
   const [defaultEngine, setDefaultEngine] = useState("pdflatex");
   const [editorFontSize, setEditorFontSize] = useState("13");
   const [editorWordWrap, setEditorWordWrap] = useState(true);
@@ -530,9 +530,12 @@ export default function Home() {
           <div className="flex flex-col space-y-3.5">
             {/* Sidebar Header: Logo & Collapse Button */}
             <div className="flex items-center justify-between px-1.5 pt-0.5">
-              <button className="text-zinc-300 hover:text-white transition-colors">
+              <button className="flex items-center gap-2.5 text-zinc-200 hover:text-white transition-colors">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/coralsvg.svg" alt="Coral" className="w-6 h-6 object-contain" />
+                <span className="text-[13px] font-semibold tracking-[0.14em] text-zinc-100">
+                  CORAL TEX
+                </span>
               </button>
               <button className="text-zinc-400 hover:text-zinc-200 transition-colors p-1 rounded hover:bg-white/5">
                 <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
@@ -541,34 +544,361 @@ export default function Home() {
 
             {/* Navigation Item: "Your Projects" */}
             <nav>
-              <button className="w-full flex items-center px-3.5 py-2.5 rounded-lg bg-[#252525] text-white text-[13px] font-medium transition-colors">
+              <button
+                onClick={() => setActiveNav("projects")}
+                className={`w-full flex items-center px-3.5 py-2.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                  activeNav === "projects"
+                    ? "bg-[#252525] text-white"
+                    : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+                }`}
+              >
                 Your Projects
               </button>
             </nav>
           </div>
 
-          {/* Bottom Section: Settings & Sign In */}
+          {/* Bottom Section: Settings */}
           <div className="pt-2 border-t border-white/5 space-y-1">
             <button
-              onClick={() => setIsSettingsOpen(true)}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-white/5 text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer group text-left"
+              onClick={() => setActiveNav("settings")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-colors cursor-pointer group text-left ${
+                activeNav === "settings"
+                  ? "bg-[#252525] text-white"
+                  : "hover:bg-white/5 text-zinc-400 hover:text-zinc-100"
+              }`}
             >
-              <Settings className="w-4 h-4 text-zinc-400 group-hover:text-zinc-200 transition-colors" />
+              <Settings
+                className={`w-4 h-4 transition-colors ${
+                  activeNav === "settings"
+                    ? "text-white"
+                    : "text-zinc-400 group-hover:text-zinc-200"
+                }`}
+              />
               <span className="text-[13px] font-normal">Settings</span>
-            </button>
-            <button className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-white/5 text-zinc-300 transition-colors">
-              <div className="flex items-center gap-2">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/coralsvg.svg" alt="Coral" className="w-4 h-4 object-contain opacity-70" />
-                <span className="text-[13px] font-normal text-zinc-200">Sign In</span>
-              </div>
-              <ChevronsUpDown className="w-3.5 h-3.5 text-zinc-500" />
             </button>
           </div>
         </aside>
 
         {/* Main Content Area */}
         <main className="flex-1 flex flex-col bg-[#1a1a1a] rounded-tl-2xl rounded-bl-2xl overflow-hidden my-2 mr-2">
+          {activeNav === "settings" ? (
+            <>
+              {/* Settings Page (Modern, Non-Containerized, Centered) */}
+              <section className="flex-1 px-8 py-10 overflow-y-auto custom-scrollbar select-text">
+                <div style={{ maxWidth: "620px", width: "100%", margin: "0 auto" }}>
+                  {/* Centered Heading */}
+                  <div
+                    style={{
+                      textAlign: "center",
+                      paddingBottom: "28px",
+                      borderBottom: "1px solid rgba(255, 255, 255, 0.07)",
+                    }}
+                  >
+                    <h1 style={{ margin: 0, fontSize: "20px", fontWeight: 600, color: "#ffffff", letterSpacing: "-0.02em" }}>
+                      Settings
+                    </h1>
+                    <p style={{ margin: "6px 0 0 0", fontSize: "13px", color: "#8e8e93" }}>
+                      Configure default compiler, editor options, AI assistant, and storage
+                    </p>
+                  </div>
+
+                  {/* Default TeX Engine */}
+                  <div
+                    style={{
+                      padding: "22px 0",
+                      borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+                    }}
+                  >
+                    <div style={{ marginBottom: "14px" }}>
+                      <div style={{ fontSize: "13.5px", fontWeight: 500, color: "#f4f4f5" }}>
+                        Default TeX Engine
+                      </div>
+                      <div style={{ fontSize: "12px", color: "#71717a", marginTop: "2px" }}>
+                        Used when building LaTeX documents in Coral projects
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                        gap: "6px",
+                        padding: "4px",
+                        borderRadius: "12px",
+                        backgroundColor: "rgba(255, 255, 255, 0.03)",
+                      }}
+                    >
+                      {[
+                        { id: "pdflatex", label: "pdfLaTeX", tag: "Standard / Fast" },
+                        { id: "xelatex", label: "XeLaTeX", tag: "Unicode & Fonts" },
+                        { id: "lualatex", label: "LuaLaTeX", tag: "Modern Lua" },
+                      ].map((engine) => {
+                        const isSelected = defaultEngine === engine.id;
+                        return (
+                          <button
+                            key={engine.id}
+                            type="button"
+                            onClick={() => updateDefaultEngine(engine.id)}
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              padding: "10px 8px",
+                              borderRadius: "9px",
+                              backgroundColor: isSelected ? "#2c2c2e" : "transparent",
+                              border: "none",
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: "12.5px",
+                                fontWeight: isSelected ? 600 : 500,
+                                color: isSelected ? "#ffffff" : "#a1a1aa",
+                              }}
+                            >
+                              {engine.label}
+                            </span>
+                            <span style={{ fontSize: "10.5px", color: isSelected ? "#a1a1aa" : "#636366", marginTop: "2px" }}>
+                              {engine.tag}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Editor Font Size */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "16px",
+                      padding: "20px 0",
+                      borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "13.5px", fontWeight: 500, color: "#f4f4f5" }}>
+                        Editor Font Size
+                      </div>
+                      <div style={{ fontSize: "12px", color: "#71717a", marginTop: "2px" }}>
+                        Monaco code editor font size
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "2px",
+                        padding: "3px",
+                        borderRadius: "10px",
+                        backgroundColor: "rgba(255, 255, 255, 0.03)",
+                      }}
+                    >
+                      {["12", "13", "14", "15", "16"].map((size) => {
+                        const isSelected = editorFontSize === size;
+                        return (
+                          <button
+                            key={size}
+                            type="button"
+                            onClick={() => updateEditorFontSize(size)}
+                            style={{
+                              padding: "5px 10px",
+                              borderRadius: "7px",
+                              fontSize: "12px",
+                              fontWeight: isSelected ? 600 : 500,
+                              backgroundColor: isSelected ? "#2c2c2e" : "transparent",
+                              color: isSelected ? "#ffffff" : "#8e8e93",
+                              border: "none",
+                              cursor: "pointer",
+                              transition: "all 0.15s ease",
+                            }}
+                          >
+                            {size}px
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Word Wrap */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "16px",
+                      padding: "20px 0",
+                      borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "13.5px", fontWeight: 500, color: "#f4f4f5" }}>
+                        Word Wrap
+                      </div>
+                      <div style={{ fontSize: "12px", color: "#71717a", marginTop: "2px" }}>
+                        Wrap long lines in the code editor
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "2px",
+                        padding: "3px",
+                        borderRadius: "10px",
+                        backgroundColor: "rgba(255, 255, 255, 0.03)",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => updateEditorWordWrap(true)}
+                        style={{
+                          padding: "5px 14px",
+                          borderRadius: "7px",
+                          fontSize: "12px",
+                          fontWeight: editorWordWrap ? 600 : 500,
+                          backgroundColor: editorWordWrap ? "#2c2c2e" : "transparent",
+                          color: editorWordWrap ? "#ffffff" : "#8e8e93",
+                          border: "none",
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                        }}
+                      >
+                        On
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateEditorWordWrap(false)}
+                        style={{
+                          padding: "5px 14px",
+                          borderRadius: "7px",
+                          fontSize: "12px",
+                          fontWeight: !editorWordWrap ? 600 : 500,
+                          backgroundColor: !editorWordWrap ? "#2c2c2e" : "transparent",
+                          color: !editorWordWrap ? "#ffffff" : "#8e8e93",
+                          border: "none",
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                        }}
+                      >
+                        Off
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* AI Assistant Configuration */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "16px",
+                      padding: "20px 0",
+                      borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span style={{ fontSize: "13.5px", fontWeight: 500, color: "#f4f4f5" }}>
+                          AI Assistant
+                        </span>
+                        <span
+                          style={{
+                            fontSize: "10.5px",
+                            padding: "2px 8px",
+                            borderRadius: "9999px",
+                            backgroundColor: getActiveApiKey(aiSettings) ? "rgba(34, 197, 94, 0.14)" : "rgba(255, 255, 255, 0.06)",
+                            color: getActiveApiKey(aiSettings) ? "#4ade80" : "#8e8e93",
+                          }}
+                        >
+                          {getActiveApiKey(aiSettings)
+                            ? `${aiSettings.provider === "gemini" ? "Gemini" : aiSettings.provider === "openrouter" ? "OpenRouter" : "OpenAI"} Active`
+                            : "No API Key"}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "12px", color: "#71717a", marginTop: "2px" }}>
+                        Provider, model & API keys for bottom prompt bar
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsAiDialogOpen(true)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "7px 14px",
+                        borderRadius: "9px",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        backgroundColor: "rgba(255, 255, 255, 0.06)",
+                        color: "#f4f4f5",
+                        border: "none",
+                        cursor: "pointer",
+                        flexShrink: 0,
+                      }}
+                      className="hover:bg-white/10 transition-colors"
+                    >
+                      <SlidersHorizontal style={{ width: "13px", height: "13px", color: "#a1a1aa" }} />
+                      <span>Configure</span>
+                    </button>
+                  </div>
+
+                  {/* Storage Maintenance */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "16px",
+                      padding: "20px 0",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: "13.5px", fontWeight: 500, color: "#f4f4f5" }}>
+                        Storage Maintenance
+                      </div>
+                      <div style={{ fontSize: "12px", color: "#71717a", marginTop: "2px" }}>
+                        Purge redundant localStorage cache & bloat
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handlePurgeCache}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "7px 14px",
+                        borderRadius: "9px",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        backgroundColor: cacheCleaned ? "rgba(34, 197, 94, 0.18)" : "rgba(255, 255, 255, 0.06)",
+                        color: cacheCleaned ? "#4ade80" : "#d4d4d8",
+                        border: "none",
+                        cursor: "pointer",
+                        flexShrink: 0,
+                        transition: "all 0.15s ease",
+                      }}
+                      className="hover:bg-white/10 transition-colors"
+                    >
+                      {cacheCleaned ? (
+                        <>
+                          <Check style={{ width: "13px", height: "13px" }} />
+                          <span>Cleaned</span>
+                        </>
+                      ) : (
+                        <span>Purge Cache</span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </>
+          ) : (
+            <>
           {/* Top Header Bar */}
           <header className="h-16 px-8 flex items-center justify-between border-b border-transparent shrink-0">
             {/* Page Title */}
@@ -739,6 +1069,8 @@ export default function Home() {
               </div>
             )}
           </section>
+            </>
+          )}
         </main>
       </div>
       )}
@@ -972,381 +1304,6 @@ export default function Home() {
                 }}
               >
                 Delete Project
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Settings Modal Popup */}
-      {isSettingsOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: "rgba(0, 0, 0, 0.75)", backdropFilter: "blur(4px)" }}
-          onClick={() => setIsSettingsOpen(false)}
-        >
-          <div
-            style={{
-              width: "520px",
-              maxWidth: "94vw",
-              backgroundColor: "#181818",
-              border: "1px solid rgba(255, 255, 255, 0.1)",
-              borderRadius: "24px",
-              padding: "24px",
-              boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.8)",
-              userSelect: "text",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <div
-                  style={{
-                    width: "36px",
-                    height: "36px",
-                    borderRadius: "9999px",
-                    backgroundColor: "rgba(255, 255, 255, 0.06)",
-                    border: "1px solid rgba(255, 255, 255, 0.1)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Settings style={{ width: "18px", height: "18px", color: "#e4e4e7" }} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 600, color: "#ffffff", letterSpacing: "-0.01em" }}>
-                    Settings
-                  </h3>
-                  <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#a1a1aa" }}>
-                    Configure default compiler and editor options
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                style={{
-                  width: "28px",
-                  height: "28px",
-                  borderRadius: "9999px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: "transparent",
-                  border: "none",
-                  color: "#a1a1aa",
-                  cursor: "pointer",
-                }}
-                className="hover:bg-white/10 hover:text-white transition-colors"
-              >
-                <X style={{ width: "16px", height: "16px" }} />
-              </button>
-            </div>
-
-            {/* Content Sections */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-              {/* LaTeX Compiler Engine */}
-              <div
-                style={{
-                  padding: "14px 16px",
-                  backgroundColor: "#202020",
-                  borderRadius: "16px",
-                  border: "1px solid rgba(255, 255, 255, 0.06)",
-                }}
-              >
-                <div style={{ fontSize: "12.5px", fontWeight: 600, color: "#f4f4f5", marginBottom: "4px" }}>
-                  Default TeX Engine
-                </div>
-                <div style={{ fontSize: "11.5px", color: "#9ca3af", marginBottom: "12px" }}>
-                  Used when building LaTeX documents in Coral projects
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" }}>
-                  {[
-                    { id: "pdflatex", label: "pdfLaTeX", tag: "Standard / Fast" },
-                    { id: "xelatex", label: "XeLaTeX", tag: "Unicode & Fonts" },
-                    { id: "lualatex", label: "LuaLaTeX", tag: "Modern Lua" },
-                  ].map((engine) => {
-                    const isSelected = defaultEngine === engine.id;
-                    return (
-                      <button
-                        key={engine.id}
-                        type="button"
-                        onClick={() => updateDefaultEngine(engine.id)}
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          padding: "10px 8px",
-                          borderRadius: "12px",
-                          backgroundColor: isSelected ? "#333333" : "#282828",
-                          border: isSelected
-                            ? "1px solid rgba(255, 255, 255, 0.25)"
-                            : "1px solid rgba(255, 255, 255, 0.05)",
-                          cursor: "pointer",
-                          transition: "all 0.15s ease",
-                        }}
-                        className="hover:bg-[#303030]"
-                      >
-                        <span
-                          style={{
-                            fontSize: "12px",
-                            fontWeight: isSelected ? 600 : 500,
-                            color: isSelected ? "#ffffff" : "#d4d4d8",
-                          }}
-                        >
-                          {engine.label}
-                        </span>
-                        <span style={{ fontSize: "10px", color: isSelected ? "#a1a1aa" : "#71717a", marginTop: "2px" }}>
-                          {engine.tag}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Editor Preferences */}
-              <div
-                style={{
-                  padding: "14px 16px",
-                  backgroundColor: "#202020",
-                  borderRadius: "16px",
-                  border: "1px solid rgba(255, 255, 255, 0.06)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "14px",
-                }}
-              >
-                {/* Font Size */}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <div>
-                    <div style={{ fontSize: "12.5px", fontWeight: 600, color: "#f4f4f5" }}>
-                      Editor Font Size
-                    </div>
-                    <div style={{ fontSize: "11.5px", color: "#9ca3af" }}>
-                      Monaco code editor font size
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: "4px" }}>
-                    {["12", "13", "14", "15", "16"].map((size) => {
-                      const isSelected = editorFontSize === size;
-                      return (
-                        <button
-                          key={size}
-                          type="button"
-                          onClick={() => updateEditorFontSize(size)}
-                          style={{
-                            padding: "4px 10px",
-                            borderRadius: "8px",
-                            fontSize: "11.5px",
-                            fontWeight: isSelected ? 600 : 500,
-                            backgroundColor: isSelected ? "#3f3f46" : "#282828",
-                            color: isSelected ? "#ffffff" : "#a1a1aa",
-                            border: isSelected
-                              ? "1px solid rgba(255, 255, 255, 0.2)"
-                              : "1px solid rgba(255, 255, 255, 0.05)",
-                            cursor: "pointer",
-                          }}
-                        >
-                          {size}px
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Word Wrap */}
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                  <div>
-                    <div style={{ fontSize: "12.5px", fontWeight: 600, color: "#f4f4f5" }}>
-                      Word Wrap
-                    </div>
-                    <div style={{ fontSize: "11.5px", color: "#9ca3af" }}>
-                      Wrap long lines in the code editor
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: "6px" }}>
-                    <button
-                      type="button"
-                      onClick={() => updateEditorWordWrap(true)}
-                      style={{
-                        padding: "4px 12px",
-                        borderRadius: "8px",
-                        fontSize: "11.5px",
-                        fontWeight: editorWordWrap ? 600 : 500,
-                        backgroundColor: editorWordWrap ? "#3f3f46" : "#282828",
-                        color: editorWordWrap ? "#ffffff" : "#a1a1aa",
-                        border: editorWordWrap
-                          ? "1px solid rgba(255, 255, 255, 0.2)"
-                          : "1px solid rgba(255, 255, 255, 0.05)",
-                        cursor: "pointer",
-                      }}
-                    >
-                      On
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateEditorWordWrap(false)}
-                      style={{
-                        padding: "4px 12px",
-                        borderRadius: "8px",
-                        fontSize: "11.5px",
-                        fontWeight: !editorWordWrap ? 600 : 500,
-                        backgroundColor: !editorWordWrap ? "#3f3f46" : "#282828",
-                        color: !editorWordWrap ? "#ffffff" : "#a1a1aa",
-                        border: !editorWordWrap
-                          ? "1px solid rgba(255, 255, 255, 0.2)"
-                          : "1px solid rgba(255, 255, 255, 0.05)",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Off
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* AI Assistant Configuration */}
-              <div
-                style={{
-                  padding: "14px 16px",
-                  backgroundColor: "#202020",
-                  borderRadius: "16px",
-                  border: "1px solid rgba(255, 255, 255, 0.06)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <div style={{ fontSize: "12.5px", fontWeight: 600, color: "#f4f4f5" }}>
-                      AI Assistant
-                    </div>
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        padding: "2px 8px",
-                        borderRadius: "9999px",
-                        backgroundColor: getActiveApiKey(aiSettings) ? "rgba(34, 197, 94, 0.15)" : "rgba(255, 255, 255, 0.06)",
-                        color: getActiveApiKey(aiSettings) ? "#4ade80" : "#a1a1aa",
-                        border: getActiveApiKey(aiSettings) ? "1px solid rgba(34, 197, 94, 0.3)" : "1px solid rgba(255, 255, 255, 0.1)",
-                      }}
-                    >
-                      {getActiveApiKey(aiSettings)
-                        ? `${aiSettings.provider === "gemini" ? "Gemini" : aiSettings.provider === "openrouter" ? "OpenRouter" : "OpenAI"} Active`
-                        : "No API Key"}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: "11.5px", color: "#9ca3af", marginTop: "2px" }}>
-                    Provider, model & API keys for bottom prompt bar
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsAiDialogOpen(true)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "6px 14px",
-                    borderRadius: "9999px",
-                    fontSize: "11.5px",
-                    fontWeight: 500,
-                    backgroundColor: "#282828",
-                    color: "#f4f4f5",
-                    border: "1px solid rgba(255, 255, 255, 0.1)",
-                    cursor: "pointer",
-                  }}
-                  className="hover:bg-white/10 transition-colors"
-                >
-                  <SlidersHorizontal style={{ width: "13px", height: "13px", color: "#a1a1aa" }} />
-                  <span>Configure</span>
-                </button>
-              </div>
-
-              {/* Maintenance / Storage */}
-              <div
-                style={{
-                  padding: "14px 16px",
-                  backgroundColor: "#202020",
-                  borderRadius: "16px",
-                  border: "1px solid rgba(255, 255, 255, 0.06)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: "12.5px", fontWeight: 600, color: "#f4f4f5" }}>
-                    Storage Maintenance
-                  </div>
-                  <div style={{ fontSize: "11.5px", color: "#9ca3af" }}>
-                    Purge redundant localStorage cache & bloat
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handlePurgeCache}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "6px 14px",
-                    borderRadius: "9999px",
-                    fontSize: "11.5px",
-                    fontWeight: 500,
-                    backgroundColor: cacheCleaned ? "rgba(34, 197, 94, 0.2)" : "#282828",
-                    color: cacheCleaned ? "#4ade80" : "#d4d4d8",
-                    border: cacheCleaned
-                      ? "1px solid rgba(34, 197, 94, 0.4)"
-                      : "1px solid rgba(255, 255, 255, 0.1)",
-                    cursor: "pointer",
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  {cacheCleaned ? (
-                    <>
-                      <Check style={{ width: "13px", height: "13px" }} />
-                      <span>Cleaned</span>
-                    </>
-                  ) : (
-                    <span>Purge Cache</span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Bottom Actions */}
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                marginTop: "20px",
-                paddingTop: "16px",
-                borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                style={{
-                  padding: "8px 24px",
-                  borderRadius: "9999px",
-                  fontSize: "12.5px",
-                  fontWeight: 600,
-                  color: "#000000",
-                  backgroundColor: "#ffffff",
-                  border: "none",
-                  cursor: "pointer",
-                  transition: "opacity 0.15s ease",
-                }}
-                className="hover:opacity-90"
-              >
-                Done
               </button>
             </div>
           </div>

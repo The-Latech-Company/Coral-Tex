@@ -94,3 +94,235 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* ── Calm Matte Stone Light Mode (low glare, neutral with subtle warm undertone) ── */
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background-color: #e3e2dd;
+  color: #18181b;
+  color-scheme: light;
+}
+
+html[data-theme="light"] * {
+  scrollbar-color: rgba(24, 24, 27, 0.22) transparent;
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb,
+html[data-theme="light"] .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(24, 24, 27, 0.2);
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover,
+html[data-theme="light"] .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 24, 27, 0.38);
+}
+
+/* Calm matte surfaces (~88-93% luminance, zero white glare) */
+html[data-theme="light"] .bg-\[\#0d0d0d\],
+html[data-theme="light"] .bg-\[\#0e0e0e\],
+html[data-theme="light"] .bg-\[\#080808\],
+html[data-theme="light"] .bg-\[\#090909\] {
+  background-color: #e3e2dd !important;
+}
+
+html[data-theme="light"] .bg-\[\#111111\],
+html[data-theme="light"] .bg-\[\#121212\],
+html[data-theme="light"] .bg-\[\#141414\],
+html[data-theme="light"] .bg-\[\#161616\],
+html[data-theme="light"] .bg-\[\#171717\] {
+  background-color: #e8e7e2 !important;
+}
+
+html[data-theme="light"] .bg-\[\#181818\],
+html[data-theme="light"] .bg-\[\#181818\]\/95,
+html[data-theme="light"] .bg-\[\#1a1a1a\],
+html[data-theme="light"] .bg-\[\#1c1c1c\],
+html[data-theme="light"] .bg-\[\#1e1e1e\],
+html[data-theme="light"] .bg-\[\#202020\],
+html[data-theme="light"] .bg-\[\#222222\] {
+  background-color: #eeeeea !important;
+}
+
+html[data-theme="light"] .bg-\[\#252525\],
+html[data-theme="light"] .bg-\[\#262626\],
+html[data-theme="light"] .bg-\[\#282828\],
+html[data-theme="light"] .bg-\[\#2c2c2c\] {
+  background-color: #dad9d3 !important;
+}
+
+html[data-theme="light"] .bg-\[\#424242\] {
+  background-color: #f4f3ef !important;
+  color: #18181b !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08) !important;
+}
+
+html[data-theme="light"] [class*="hover:bg-[#282828]"]:hover,
+html[data-theme="light"] [class*="hover:bg-[#252525]"]:hover,
+html[data-theme="light"] [class*="hover:bg-[#2c2c2c]"]:hover {
+  background-color: #cecdc6 !important;
+}
+
+/* Override inline dark backgrounds in modals/menus (excluding SplashScreen) */
+html[data-theme="light"] [style*="background-color: rgb(24, 24, 24)"],
+html[data-theme="light"] [style*="background-color: rgb(18, 18, 18)"],
+html[data-theme="light"] [style*="background-color: rgb(32, 32, 32)"],
+html[data-theme="light"] [style*="background-color: rgb(30, 30, 30)"] {
+  background-color: #eeeeea !important;
+  color: #18181b !important;
+}
+
+html[data-theme="light"] [style*="background-color: rgb(34, 34, 34)"],
+html[data-theme="light"] [style*="background-color: rgb(39, 39, 42)"],
+html[data-theme="light"] [style*="background-color: rgb(38, 38, 38)"] {
+  background-color: #dad9d3 !important;
+  color: #18181b !important;
+}
+
+/* Selected engine pill in Tools modal (#0a2540 -> soft sky tint) */
+html[data-theme="light"] [style*="background-color: rgb(10, 37, 64)"] {
+  background-color: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+  color: #0369a1 !important;
+  box-shadow: none !important;
+}
+
+/* Fix inline white/light text in modals for light mode */
+html[data-theme="light"] [style*="color: rgb(255, 255, 255)"] {
+  color: #18181b !important;
+}
+html[data-theme="light"] [style*="color: rgb(228, 228, 231)"],
+html[data-theme="light"] [style*="color: rgb(212, 212, 216)"] {
+  color: #27272a !important;
+}
+html[data-theme="light"] [style*="color: rgb(161, 161, 170)"] {
+  color: #52525b !important;
+}
+
+/* High-contrast charcoal text */
+html[data-theme="light"] .text-white,
+html[data-theme="light"] .text-zinc-100 {
+  color: #18181b !important;
+}
+
+html[data-theme="light"] .text-zinc-200 {
+  color: #27272a !important;
+}
+
+html[data-theme="light"] .text-zinc-300 {
+  color: #3f3f46 !important;
+}
+
+html[data-theme="light"] .text-zinc-400 {
+  color: #52525b !important;
+}
+
+html[data-theme="light"] .text-zinc-500,
+html[data-theme="light"] .text-zinc-600 {
+  color: #6b7280 !important;
+}
+
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+  color: #71717a !important;
+}
+
+/* Accent & diagnostic status colors with strong contrast on light surfaces */
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-300\/90,
+html[data-theme="light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html[data-theme="light"] .text-rose-200,
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-400,
+html[data-theme="light"] .hover\:text-rose-400:hover {
+  color: #be123c !important;
+}
+
+html[data-theme="light"] .text-amber-200,
+html[data-theme="light"] .text-amber-200\/90,
+html[data-theme="light"] .text-amber-300,
+html[data-theme="light"] .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html[data-theme="light"] .text-sky-300,
+html[data-theme="light"] .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+html[data-theme="light"] [class*="bg-rose-950"] {
+  background-color: rgba(225, 29, 72, 0.08) !important;
+  border-color: rgba(225, 29, 72, 0.22) !important;
+}
+
+html[data-theme="light"] [class*="bg-amber-950"] {
+  background-color: rgba(217, 119, 6, 0.09) !important;
+  border-color: rgba(217, 119, 6, 0.25) !important;
+}
+
+/* Preserve white text on red delete buttons */
+html[data-theme="light"] [style*="background-color: rgb(220, 38, 38)"] {
+  color: #ffffff !important;
+}
+
+/* Primary action buttons (.bg-white) become dark ink buttons in light mode */
+html[data-theme="light"] button.bg-white {
+  background-color: #18181b !important;
+  color: #fafaf8 !important;
+}
+html[data-theme="light"] button.bg-white * {
+  color: #fafaf8 !important;
+}
+
+/* Subtle borders & hover/active tints (exact selectors so hover/active classes never apply at rest) */
+html[data-theme="light"] .border-white\/5,
+html[data-theme="light"] .border-white\/10,
+html[data-theme="light"] .border-white\/20,
+html[data-theme="light"] .divide-white\/5 > :not(:last-child),
+html[data-theme="light"] .hover\:border-white\/5:hover,
+html[data-theme="light"] .focus-within\:border-white\/25:focus-within {
+  border-color: rgba(24, 24, 27, 0.11) !important;
+}
+
+html[data-theme="light"] .bg-white\/\[0\.03\],
+html[data-theme="light"] .bg-white\/\[0\.04\],
+html[data-theme="light"] .bg-white\/\[0\.06\],
+html[data-theme="light"] .bg-white\/\[0\.07\],
+html[data-theme="light"] .bg-white\/5 {
+  background-color: rgba(24, 24, 27, 0.05) !important;
+}
+
+html[data-theme="light"] .bg-white\/\[0\.12\],
+html[data-theme="light"] .bg-white\/10,
+html[data-theme="light"] .bg-white\/15,
+html[data-theme="light"] .bg-white\/20,
+html[data-theme="light"] .bg-white\/30 {
+  background-color: rgba(24, 24, 27, 0.09) !important;
+}
+
+html[data-theme="light"] .hover\:bg-white\/\[0\.04\]:hover,
+html[data-theme="light"] .hover\:bg-white\/\[0\.05\]:hover,
+html[data-theme="light"] .hover\:bg-white\/\[0\.06\]:hover,
+html[data-theme="light"] .hover\:bg-white\/\[0\.08\]:hover,
+html[data-theme="light"] .hover\:bg-white\/5:hover,
+html[data-theme="light"] .hover\:bg-white\/10:hover,
+html[data-theme="light"] .hover\:bg-white\/15:hover,
+html[data-theme="light"] .hover\:bg-white\/20:hover,
+html[data-theme="light"] .hover\:bg-white\/40:hover,
+html[data-theme="light"] .active\:bg-white\/20:active,
+html[data-theme="light"] .active\:bg-white\/40:active {
+  background-color: rgba(24, 24, 27, 0.08) !important;
+}
+
+html[data-theme="light"] .hover\:text-white:hover,
+html[data-theme="light"] .hover\:text-zinc-200:hover,
+html[data-theme="light"] .hover\:text-zinc-300:hover {
+  color: #18181b !important;
+}
+
+/* Make the cream SVG logo dark ink on light background */
+html[data-theme="light"] img[src="/coralsvg.svg"] {
+  filter: brightness(0.16);
+}

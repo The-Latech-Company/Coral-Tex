@@ -10,8 +10,14 @@ interface ProjectLoadingScreenProps {
 export default function ProjectLoadingScreen({ onDone }: ProjectLoadingScreenProps) {
   const [progress, setProgress] = useState(10);
   const [fadingOut, setFadingOut] = useState(false);
+  const [isLight, setIsLight] = useState(false);
 
   useEffect(() => {
+    setIsLight(
+      typeof window !== "undefined" &&
+        (document.documentElement.getAttribute("data-theme") === "light" ||
+          localStorage.getItem("coral_theme") === "light")
+    );
     // Smooth progress animation over ~750ms before fading out
     const timer1 = setTimeout(() => setProgress(45), 100);
     const timer2 = setTimeout(() => setProgress(85), 350);
@@ -53,10 +59,18 @@ export default function ProjectLoadingScreen({ onDone }: ProjectLoadingScreenPro
         </div>
 
         {/* Thin subtle horizontal progress bar */}
-        <div className="w-56 h-[1.5px] bg-[#222222] rounded-full overflow-hidden relative">
+        <div
+          className="w-56 h-[1.5px] rounded-full overflow-hidden relative"
+          style={{ backgroundColor: isLight ? "rgba(24,24,27,0.12)" : "#222222" }}
+        >
           <div
-            className="h-full bg-gradient-to-r from-transparent via-zinc-400 to-white rounded-full transition-all duration-300 ease-out"
-            style={{ width: `${progress}%` }}
+            className="h-full rounded-full transition-all duration-300 ease-out"
+            style={{
+              width: `${progress}%`,
+              background: isLight
+                ? "linear-gradient(to right, transparent, #52525b, #18181b)"
+                : "linear-gradient(to right, transparent, #a1a1aa, #ffffff)",
+            }}
           />
         </div>
 

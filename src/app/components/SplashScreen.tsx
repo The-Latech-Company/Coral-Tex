@@ -8,8 +8,18 @@ interface SplashScreenProps {
 
 export default function SplashScreen({ onDone }: SplashScreenProps) {
   const [phase, setPhase] = useState<"in" | "hold" | "out">("in");
+  const [isLight, setIsLight] = useState(false);
 
   useEffect(() => {
+    const light =
+      typeof window !== "undefined" &&
+      (document.documentElement.getAttribute("data-theme") === "light" ||
+        localStorage.getItem("coral_theme") === "light");
+    setIsLight(light);
+    if (light) {
+      document.documentElement.setAttribute("data-theme", "light");
+    }
+
     const t1 = setTimeout(() => setPhase("hold"), 100);   // start immediately
     const t2 = setTimeout(() => setPhase("out"),  2000);  // hold → fade out
     const t3 = setTimeout(() => onDone(),          2700); // unmount
@@ -26,7 +36,7 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        background: "#000",
+        background: isLight ? "#e6e5e0" : "#000",
         opacity: phase === "out" ? 0 : 1,
         transition: phase === "out" ? "opacity 0.65s cubic-bezier(0.4,0,0.2,1)" : "none",
       }}
@@ -55,7 +65,7 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
           letterSpacing: "0.35em",
           fontSize: 10,
           fontWeight: 500,
-          color: "rgba(249,243,226,0.55)",
+          color: isLight ? "rgba(24,24,27,0.65)" : "rgba(249,243,226,0.55)",
           textTransform: "uppercase",
           fontFamily: "system-ui, sans-serif",
           opacity: 0,

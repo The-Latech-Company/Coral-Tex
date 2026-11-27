@@ -40,11 +40,20 @@ import {
   Bell,
   Bug,
   FolderPlus,
+  Upload,
+  Eye,
+  Code2,
 } from "lucide-react";
 import AiSettingsDialog from "./AiSettingsDialog";
 import TreeView from "./TreeView";
 import PixelLoader from "./PixelLoader";
 import EditorToolbar from "./EditorToolbar";
+import FileViewer, {
+  getExtension,
+  getMimeTypeForExt,
+  getMonacoLanguage,
+  isTextEditableFile,
+} from "./FileViewer";
 import {
   AiSettings,
   ChatMessage,
@@ -508,6 +517,23 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     return "on";
   });
   const [zoomLevel, setZoomLevel] = useState<number>(100);
+  const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem("coral_theme") === "light";
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const syncTheme = () => {
+      setIsLightTheme(document.documentElement.getAttribute("data-theme") === "light");
+    };
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
 
   // Overleaf-style compiler options
   const [autoCompile, setAutoCompile] = useState<boolean>(() => {
@@ -811,6 +837,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [fileFilter, setFileFilter] = useState("");
   const [fileToDelete, setFileToDelete] = useState<string | null>(null);
   const [deleteIsFolder, setDeleteIsFolder] = useState(false);
+  const [sourceOverrideFiles, setSourceOverrideFiles] = useState<Record<string, "preview" | "source">>({});
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
   // Load files and cached PDF preview from IndexedDB
   useEffect(() => {
@@ -1057,6 +1085,57 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     }
     setNewFolderNameInput("");
     setIsCreatingFolder(false);
+  };
+
+  // Upload files of any type (images, SVG, PDF, Word, TeX, etc.) into project
+  const handleUploadFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+
+    const uploaded: ProjectFile[] = [];
+    for (const file of Array.from(fileList)) {
+      const ext = getExtension(file.name);
+      const isText = [
+        "tex", "ltx", "bib", "bbl", "cls", "sty", "bst", "cfg", "def", "dtx", "ins",
+        "txt", "md", "markdown", "json", "csv", "tsv", "yaml", "yml", "toml", "ini",
+        "xml", "html", "htm", "css", "scss", "js", "jsx", "ts", "tsx", "py", "lua",
+        "sh", "bash", "ps1", "rs", "c", "cpp", "h", "hpp", "java", "go", "svg", "eps",
+        "ps", "log",
+      ].includes(ext);
+
+      let content = "";
+      if (isText) {
+        content = await file.text();
+      } else {
+        content = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const res = String(reader.result || "");
+            const mime = getMimeTypeForExt(ext);
+            if (res.startsWith("data:application/octet-stream;base64,") && mime !== "application/octet-stream") {
+              resolve(`data:${mime};base64,${res.slice("data:application/octet-stream;base64,".length)}`);
+            } else {
+              resolve(res);
+            }
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+      uploaded.push({ name: file.name, content });
+    }
+
+    if (uploaded.length === 0) return;
+
+    setFiles((prev) => {
+      const map = new Map(prev.map((f) => [f.name.toLowerCase(), f]));
+      for (const item of uploaded) {
+        map.set(item.name.toLowerCase(), item);
+      }
+      const next = Array.from(map.values());
+      idbSet(storageKey, next);
+      return next;
+    });
+    setActiveFileName(uploaded[0].name);
+    if (uploadInputRef.current) uploadInputRef.current.value = "";
   };
 
   // Request delete file or folder confirmation
@@ -1827,6 +1906,32 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         "editorGutter.background": "#0e0e0e",
       },
     });
+
+    // Warm Ivory Light theme "coral-light" (tinted with #f9f3e2)
+    monaco.editor.defineTheme("coral-light", {
+      base: "vs",
+      inherit: true,
+      rules: [
+        { token: "keyword.latex", foreground: "15803d", fontStyle: "bold" },
+        { token: "tag.latex", foreground: "166534" },
+        { token: "string.latex", foreground: "92400e" },
+        { token: "delimiter.bracket.latex", foreground: "b45309" },
+        { token: "comment.latex", foreground: "878070", fontStyle: "italic" },
+        { token: "string.math.latex", foreground: "0369a1" },
+      ],
+      colors: {
+        "editor.background": "#f0efeb",
+        "editor.foreground": "#18181b",
+        "editorLineNumber.foreground": "#71717a",
+        "editorLineNumber.activeForeground": "#18181b",
+        "editorCursor.foreground": "#18181b",
+        "editor.lineHighlightBackground": "#18181b0a",
+        "editor.selectionBackground": "#0284c724",
+        "editorIndentGuide.background1": "#dcdbd5",
+        "editorIndentGuide.activeBackground1": "#a1a1aa",
+        "editorGutter.background": "#f0efeb",
+      },
+    });
   };
 
   // Configure Monaco Editor once mounted
@@ -1915,8 +2020,29 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     }
   };
 
+  const activeExt = getExtension(activeFileName);
+  const activeCanEditAsText = activeFile ? isTextEditableFile(activeFile) : true;
+  const activeSupportsBoth = ["svg", "csv", "tsv", "md", "markdown"].includes(activeExt);
+  const activeDefaultView: "preview" | "source" =
+    !activeCanEditAsText || ["svg", "csv", "tsv"].includes(activeExt) ? "preview" : "source";
+  const activeViewMode = activeFile
+    ? sourceOverrideFiles[activeFile.name] ?? activeDefaultView
+    : "source";
+  const showFileViewer = Boolean(activeFile && activeViewMode === "preview");
+
   return (
-    <div className="flex flex-1 w-full h-full overflow-hidden bg-[#0d0d0d] text-zinc-100 select-none">
+    <div
+      className="flex flex-1 w-full h-full overflow-hidden bg-[#0d0d0d] text-zinc-100 select-none"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes("Files")) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault();
+          handleUploadFiles(e.dataTransfer.files);
+        }
+      }}
+    >
       {/* ── 0. Vertical Activity Icon Rail ── */}
       <nav
         aria-label="Sidebar Navigation"
@@ -2099,6 +2225,20 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                       }`}
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      ref={uploadInputRef}
+                      type="file"
+                      multiple
+                      onChange={(e) => handleUploadFiles(e.target.files)}
+                      className="hidden"
+                    />
+                    <button
+                      onClick={() => uploadInputRef.current?.click()}
+                      title="Upload Files (Images, SVG, PDF, Word, TeX...)"
+                      className="transition-colors cursor-pointer p-1 rounded hover:bg-white/10 hover:text-white"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
                     </button>
                   </>
                 )}
@@ -2794,6 +2934,31 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               <FileCode className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <span className="truncate">{activeFileName}</span>
             </div>
+            {activeSupportsBoth && activeFile && (
+              <button
+                type="button"
+                onClick={() =>
+                  setSourceOverrideFiles((prev) => ({
+                    ...prev,
+                    [activeFile.name]: activeViewMode === "preview" ? "source" : "preview",
+                  }))
+                }
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                title={activeViewMode === "preview" ? "Switch to Source Editor" : "Switch to Visual Preview"}
+              >
+                {activeViewMode === "preview" ? (
+                  <>
+                    <Code2 className="w-3 h-3" />
+                    <span>Source</span>
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-3 h-3" />
+                    <span>Preview</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
 
           {/* Right Tools & Error Controls */}
@@ -2819,19 +2984,38 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           </div>
         </div>
 
-        {/* ── LaTeX Formatting Toolbar (Overleaf style) ── */}
-        <EditorToolbar
-          onWrap={handleToolbarWrap}
-          onInsert={handleToolbarInsert}
-          onToggleComment={handleToolbarToggleComment}
-        />
+        {/* ── LaTeX Formatting Toolbar (only for text/LaTeX editor mode) ── */}
+        {!showFileViewer && (
+          <EditorToolbar
+            onWrap={handleToolbarWrap}
+            onInsert={handleToolbarInsert}
+            onToggleComment={handleToolbarToggleComment}
+          />
+        )}
 
-        {/* VS Code Monaco Editor Area */}
+        {/* Center Content: Universal FileViewer OR Monaco Code Editor */}
         <div className="flex-1 w-full h-full overflow-hidden relative">
+          {showFileViewer && activeFile ? (
+            <FileViewer
+              file={activeFile}
+              onEditAsText={
+                activeCanEditAsText
+                  ? () =>
+                      setSourceOverrideFiles((prev) => ({
+                        ...prev,
+                        [activeFile.name]: "source",
+                      }))
+                  : undefined
+              }
+              onInsertLatex={(latex) => {
+                navigator.clipboard.writeText(latex);
+              }}
+            />
+          ) : (
           <Editor
             height="100%"
-            language={activeFileName.endsWith(".bib") ? "bibtex" : "latex"}
-            theme="coral-dark"
+            language={getMonacoLanguage(activeFileName)}
+            theme={isLightTheme ? "coral-light" : "coral-dark"}
             value={latexCode}
             onChange={(val) => updateActiveContent(val || "")}
             beforeMount={handleEditorWillMount}
@@ -2864,6 +3048,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               padding: { top: 12, bottom: 12 },
             }}
           />
+          )}
         </div>
 
         {/* Compiler Log Drawer (if opened) */}
@@ -3070,10 +3255,17 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         )}
 
         {/* Bottom Floating Prompt / Ask Anything Bar */}
-        <div className="p-3 bg-gradient-to-t from-[#0e0e0e] via-[#0e0e0e] to-transparent">
+        <div
+          className="p-3"
+          style={{
+            background: isLightTheme
+              ? "linear-gradient(to top, #e3e2dd 55%, rgba(227, 226, 221, 0))"
+              : "linear-gradient(to top, #0e0e0e 55%, rgba(14, 14, 14, 0))",
+          }}
+        >
           <form
             onSubmit={handleAiPromptSubmit}
-            className="rounded-full bg-[#1c1c1c] border border-white/10 px-3 py-1.5 flex items-center justify-between shadow-2xl focus-within:border-white/25 transition-colors"
+            className="rounded-full bg-[#1c1c1c] border border-white/10 px-3 py-1.5 flex items-center justify-between shadow-lg focus-within:border-white/25 transition-colors"
           >
             <button
               type="button"
@@ -3105,10 +3297,18 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               <button
                 type="submit"
                 disabled={isAiGenerating}
+                style={
+                  !isAiGenerating
+                    ? {
+                        backgroundColor: isLightTheme ? "#18181b" : "#ffffff",
+                        color: isLightTheme ? "#fafaf8" : "#000000",
+                      }
+                    : undefined
+                }
                 className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shadow-sm ${
                   isAiGenerating
                     ? "bg-[#181818] border border-white/10 text-white cursor-wait"
-                    : "bg-white hover:bg-zinc-200 text-black"
+                    : "hover:opacity-90"
                 }`}
               >
                 {isAiGenerating ? (
@@ -3561,11 +3761,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             style={{
               width: "430px",
               maxWidth: "92vw",
-              backgroundColor: "#181818",
-              border: "1px solid rgba(255, 255, 255, 0.1)",
+              backgroundColor: isLightTheme ? "#eeeeea" : "#181818",
+              border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.1)",
               borderRadius: "26px",
               padding: "26px",
-              boxShadow: "0 25px 60px -15px rgba(0, 0, 0, 0.85)",
+              boxShadow: isLightTheme ? "0 20px 50px -12px rgba(0, 0, 0, 0.18)" : "0 25px 60px -15px rgba(0, 0, 0, 0.85)",
               userSelect: "text",
             }}
             onClick={(e) => e.stopPropagation()}
@@ -3578,16 +3778,16 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     width: "32px",
                     height: "32px",
                     borderRadius: "9999px",
-                    backgroundColor: "rgba(255, 255, 255, 0.06)",
-                    border: "1px solid rgba(255, 255, 255, 0.1)",
+                    backgroundColor: isLightTheme ? "rgba(24, 24, 27, 0.06)" : "rgba(255, 255, 255, 0.06)",
+                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.1)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <Grid style={{ width: "15px", height: "15px", color: "#e4e4e7" }} />
+                  <Grid style={{ width: "15px", height: "15px", color: isLightTheme ? "#27272a" : "#e4e4e7" }} />
                 </div>
-                <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#ffffff", letterSpacing: "-0.01em" }}>
+                <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: isLightTheme ? "#18181b" : "#ffffff", letterSpacing: "-0.01em" }}>
                   Compiler & Workspace Tools
                 </h3>
               </div>
@@ -3595,7 +3795,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 type="button"
                 onClick={() => setShowToolsModal(false)}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                style={{ backgroundColor: "rgba(255, 255, 255, 0.05)" }}
+                style={{ backgroundColor: isLightTheme ? "rgba(24, 24, 27, 0.05)" : "rgba(255, 255, 255, 0.05)" }}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3662,8 +3862,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   display: "grid",
                   gridTemplateColumns: "repeat(3, 1fr)",
                   gap: "10px",
-                  backgroundColor: "#121212",
-                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                  backgroundColor: isLightTheme ? "#e3e2dd" : "#121212",
+                  border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
                   borderRadius: "16px",
                   padding: "14px 16px",
                   textAlign: "center",
@@ -3671,20 +3871,20 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 }}
               >
                 <div>
-                  <div style={{ color: "#71717a", fontSize: "10px", letterSpacing: "0.06em" }}>LINES</div>
-                  <div style={{ color: "#ffffff", fontSize: "16px", fontWeight: 700, marginTop: "2px" }}>
+                  <div style={{ color: isLightTheme ? "#52525b" : "#71717a", fontSize: "10px", letterSpacing: "0.06em" }}>LINES</div>
+                  <div style={{ color: isLightTheme ? "#18181b" : "#ffffff", fontSize: "16px", fontWeight: 700, marginTop: "2px" }}>
                     {latexCode.split("\n").length}
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "#71717a", fontSize: "10px", letterSpacing: "0.06em" }}>WORDS</div>
-                  <div style={{ color: "#ffffff", fontSize: "16px", fontWeight: 700, marginTop: "2px" }}>
+                  <div style={{ color: isLightTheme ? "#52525b" : "#71717a", fontSize: "10px", letterSpacing: "0.06em" }}>WORDS</div>
+                  <div style={{ color: isLightTheme ? "#18181b" : "#ffffff", fontSize: "16px", fontWeight: 700, marginTop: "2px" }}>
                     {latexCode.trim().split(/\s+/).filter(Boolean).length}
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "#71717a", fontSize: "10px", letterSpacing: "0.06em" }}>CHARS</div>
-                  <div style={{ color: "#ffffff", fontSize: "16px", fontWeight: 700, marginTop: "2px" }}>
+                  <div style={{ color: isLightTheme ? "#52525b" : "#71717a", fontSize: "10px", letterSpacing: "0.06em" }}>CHARS</div>
+                  <div style={{ color: isLightTheme ? "#18181b" : "#ffffff", fontSize: "16px", fontWeight: 700, marginTop: "2px" }}>
                     {latexCode.length}
                   </div>
                 </div>
@@ -3699,7 +3899,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 alignItems: "center",
                 marginTop: "24px",
                 paddingTop: "16px",
-                borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+                borderTop: isLightTheme ? "1px solid rgba(24, 24, 27, 0.09)" : "1px solid rgba(255, 255, 255, 0.08)",
               }}
             >
               <button
@@ -3713,7 +3913,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   display: "flex",
                   alignItems: "center",
                   gap: "6px",
-                  color: "#a1a1aa",
+                  color: isLightTheme ? "#52525b" : "#a1a1aa",
                   fontSize: "12px",
                   background: "transparent",
                   border: "none",
@@ -3736,11 +3936,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   borderRadius: "9999px",
                   fontSize: "12.5px",
                   fontWeight: 600,
-                  backgroundColor: "#ffffff",
-                  color: "#000000",
+                  backgroundColor: isLightTheme ? "#18181b" : "#ffffff",
+                  color: isLightTheme ? "#fafaf8" : "#000000",
                   border: "none",
                   cursor: "pointer",
-                  boxShadow: "0 2px 8px rgba(255, 255, 255, 0.15)",
+                  boxShadow: isLightTheme ? "0 2px 8px rgba(0, 0, 0, 0.12)" : "0 2px 8px rgba(255, 255, 255, 0.15)",
                   transition: "background-color 0.15s ease",
                 }}
               >

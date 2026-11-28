@@ -1,0 +1,25 @@
+name: Feature Request
+description: Suggest a new capability or enhancement for Coral TeX
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: What workflow or limitation does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the behavior, UI, or LaTeX/MSIX improvement you have in mind.
+    validations:
+      required: true
+  - type: checkboxes
+    id: offline
+    attributes:
+      label: Offline Compatibility
+      options:
+        - label: This feature can work completely offline (or is strictly opt-in).

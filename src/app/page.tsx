@@ -1385,8 +1385,11 @@ export default function Home() {
                 <img
                   src="/epty.png"
                   alt="No projects yet"
-                  style={{ mixBlendMode: "screen" }}
-                  className="w-72 sm:w-80 max-w-full h-auto object-contain mb-3 select-none pointer-events-none opacity-80"
+                  style={{
+                    filter: theme === "light" ? "invert(1)" : "none",
+                    opacity: theme === "light" ? 0.84 : 0.88,
+                  }}
+                  className="w-72 sm:w-80 max-w-full h-auto object-contain mb-3 select-none pointer-events-none"
                 />
                 <p className="text-sm font-medium text-zinc-300">
                   {searchQuery ? "No matching projects" : "No projects yet"}

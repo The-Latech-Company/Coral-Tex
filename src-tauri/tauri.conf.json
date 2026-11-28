@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "coral",
-  "version": "0.1.0",
-  "identifier": "com.tauri.dev",
+  "productName": "CoralTeX",
+  "version": "1.0.0",
+  "identifier": "SHR.CoralTex",
   "build": {
     "frontendDist": "../out",
     "devUrl": "http://localhost:3000",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Coral",
+        "title": "Coral TeX",
         "width": 1280,
         "height": 760,
         "resizable": true,

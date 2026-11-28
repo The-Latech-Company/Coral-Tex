@@ -1,0 +1,15 @@
+{
+    "generatedAt":  "2026-11-28T11:41:07.8002022+05:30",
+    "identityName":  "SHR.CoralTex",
+    "publisher":  "CN=8E256462-91A2-4603-AE5E-E2962763C3B0",
+    "publisherDisplayName":  "SHRØ",
+    "displayName":  "Coral TeX",
+    "version":  "1.0.0.0",
+    "architecture":  "x64",
+    "packagePath":  "D:\\Helix\\dist\\SHR.CoralTex_1.0.0.0_x64.msix",
+    "packageSizeMB":  5.08,
+    "packageSha256":  "61142c66f60968c63344b005db7afb8ced8bdafcb6cadde981612caa14133db7",
+    "executableSha256":  "836367e5b374942c14b0b9f6275223e66f68db2867c7520848b98d1a41ff4e6a",
+    "signatureStatus":  "NotSigned",
+    "makeAppxPath":  "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.28000.0\\x64\\makeappx.exe"
+}

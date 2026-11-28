@@ -23,8 +23,12 @@ import {
   Settings,
   Check,
   SlidersHorizontal,
+  Download,
+  RotateCw,
+  AlertTriangle,
 } from "lucide-react";
 import AiSettingsDialog from "./components/AiSettingsDialog";
+import CoralLogo from "./components/CoralLogo";
 import { getAiSettings, getActiveApiKey, AiSettings } from "@/lib/ai";
 import { getMimeTypeForExt } from "./components/FileViewer";
 
@@ -204,6 +208,66 @@ export default function Home() {
   const [cacheCleaned, setCacheCleaned] = useState(false);
   const [isAiDialogOpen, setIsAiDialogOpen] = useState(false);
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => getAiSettings());
+  const [engineStatus, setEngineStatus] = useState<{ available: boolean; engines: string[] } | null>(null);
+  const [isCheckingEngines, setIsCheckingEngines] = useState(false);
+  const [isInstallingLatex, setIsInstallingLatex] = useState(false);
+  const [installFeedback, setInstallFeedback] = useState<{ success: boolean; message: string } | null>(null);
+
+  const checkAvailableEngines = async () => {
+    const runningInTauri =
+      typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+    if (!runningInTauri) {
+      setEngineStatus(null);
+      return;
+    }
+    setIsCheckingEngines(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const status = await invoke<{ available: boolean; engines: string[] }>(
+        "check_latex_engines"
+      );
+      setEngineStatus(status);
+    } catch {
+      setEngineStatus({ available: false, engines: [] });
+    } finally {
+      setIsCheckingEngines(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeNav === "settings") {
+      checkAvailableEngines();
+    }
+  }, [activeNav]);
+
+  const handleAutoInstallLatex = async () => {
+    const runningInTauri =
+      typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+    if (!runningInTauri) {
+      window.open("https://miktex.org/download", "_blank", "noopener,noreferrer");
+      return;
+    }
+    setIsInstallingLatex(true);
+    setInstallFeedback(null);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const res = await invoke<{
+        success: boolean;
+        method: string;
+        message: string;
+        logs: string;
+      }>("install_latex_distribution");
+      setInstallFeedback({ success: res.success, message: res.message });
+      await checkAvailableEngines();
+    } catch (err: any) {
+      setInstallFeedback({
+        success: false,
+        message: err?.message || "Failed to install LaTeX distribution.",
+      });
+    } finally {
+      setIsInstallingLatex(false);
+    }
+  };
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -412,6 +476,36 @@ export default function Home() {
   };
 
   useEffect(() => {
+    // Disable browser/WebView2 right-click menu (Refresh/Inspect) everywhere except inside the editor pane
+    const handleContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".monaco-editor, [data-allow-context-menu='true']")) {
+        return;
+      }
+      e.preventDefault();
+    };
+
+    // Disable browser/WebView2 Find-in-Page bar (Ctrl+F / F3 / Ctrl+G) outside the Monaco editor
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".monaco-editor, [data-allow-context-menu='true']")) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (((e.ctrlKey || e.metaKey) && (key === "f" || key === "g")) || e.key === "F3") {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener("contextmenu", handleContextMenu);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("contextmenu", handleContextMenu);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
     // Purge any bloated base64 PDFs or thumbs from localStorage
     purgeBloatedLocalStorage();
 
@@ -567,7 +661,7 @@ export default function Home() {
             <div className="flex items-center justify-between px-1.5 pt-0.5">
               <button className="flex items-center gap-2.5 text-zinc-200 hover:text-white transition-colors">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/coralsvg.svg" alt="Coral" className="w-6 h-6 object-contain" />
+                <CoralLogo className="w-6 h-6 object-contain" />
                 <span className="text-[13px] font-semibold tracking-[0.14em] text-zinc-100">
                   CORAL TEX
                 </span>
@@ -615,7 +709,30 @@ export default function Home() {
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 flex flex-col bg-[#1a1a1a] rounded-tl-2xl rounded-bl-2xl overflow-hidden my-2 mr-2">
+        <main className="relative flex-1 flex flex-col bg-[#1a1a1a] rounded-tl-2xl rounded-bl-2xl overflow-hidden my-2 mr-2">
+          {/* Decorative Coral Reef Bottom Pattern */}
+          {activeNav === "projects" && (
+            <div
+              aria-hidden
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: "240px",
+                backgroundImage: "url('/Coralreef.png')",
+                backgroundRepeat: "repeat-x",
+                backgroundPosition: "bottom left",
+                backgroundSize: "auto 240px",
+                opacity: theme === "light" ? 0.14 : 0.12,
+                filter: theme === "light" ? "none" : "invert(1)",
+                pointerEvents: "none",
+                zIndex: 0,
+                maskImage: "linear-gradient(to top, rgba(0,0,0,1) 45%, rgba(0,0,0,0) 100%)",
+                WebkitMaskImage: "linear-gradient(to top, rgba(0,0,0,1) 45%, rgba(0,0,0,0) 100%)",
+              }}
+            />
+          )}
           {activeNav === "settings" ? (
             <>
               {/* Settings Page (Modern, Non-Containerized, Centered) */}
@@ -733,13 +850,43 @@ export default function Home() {
                           borderBottom: `1px solid ${dividerColor}`,
                         }}
                       >
-                        <div style={{ marginBottom: "14px" }}>
-                          <div style={{ fontSize: "13.5px", fontWeight: 500, color: textLabel }}>
-                            Default TeX Engine
+                        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px", marginBottom: "14px" }}>
+                          <div>
+                            <div style={{ fontSize: "13.5px", fontWeight: 500, color: textLabel }}>
+                              Default TeX Engine
+                            </div>
+                            <div style={{ fontSize: "12px", color: textMuted, marginTop: "2px" }}>
+                              Used when building LaTeX documents in Coral projects
+                            </div>
                           </div>
-                          <div style={{ fontSize: "12px", color: textMuted, marginTop: "2px" }}>
-                            Used when building LaTeX documents in Coral projects
-                          </div>
+                          {isTauri && (
+                            <button
+                              type="button"
+                              onClick={checkAvailableEngines}
+                              disabled={isCheckingEngines}
+                              title="Re-check installed TeX engines"
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                padding: "5px 10px",
+                                borderRadius: "8px",
+                                fontSize: "11px",
+                                fontWeight: 500,
+                                backgroundColor: btnBg,
+                                color: textSub,
+                                border: "none",
+                                cursor: "pointer",
+                                opacity: isCheckingEngines ? 0.6 : 1,
+                              }}
+                            >
+                              <RotateCw
+                                className={isCheckingEngines ? "animate-spin" : ""}
+                                style={{ width: "11px", height: "11px" }}
+                              />
+                              <span>{isCheckingEngines ? "Checking..." : "Re-check"}</span>
+                            </button>
+                          )}
                         </div>
                         <div
                           style={{
@@ -757,6 +904,8 @@ export default function Home() {
                             { id: "lualatex", label: "LuaLaTeX", tag: "Modern Lua" },
                           ].map((engine) => {
                             const isSelected = defaultEngine === engine.id;
+                            const isInstalled = engineStatus?.engines.includes(engine.id);
+                            const showMissing = engineStatus !== null && !isInstalled;
                             return (
                               <button
                                 key={engine.id}
@@ -778,20 +927,134 @@ export default function Home() {
                               >
                                 <span
                                   style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "5px",
                                     fontSize: "12.5px",
                                     fontWeight: isSelected ? 600 : 500,
                                     color: isSelected ? textPrimary : textSub,
                                   }}
                                 >
-                                  {engine.label}
+                                  <span>{engine.label}</span>
+                                  {engineStatus !== null && (
+                                    <span
+                                      title={isInstalled ? `${engine.label} installed` : `${engine.label} not found`}
+                                      style={{
+                                        width: "6px",
+                                        height: "6px",
+                                        borderRadius: "9999px",
+                                        backgroundColor: isInstalled
+                                          ? isLight ? "#15803d" : "#4ade80"
+                                          : isLight ? "#b45309" : "#fbbf24",
+                                      }}
+                                    />
+                                  )}
                                 </span>
                                 <span style={{ fontSize: "10.5px", color: isSelected ? textMuted : textSub, marginTop: "2px" }}>
-                                  {engine.tag}
+                                  {showMissing ? "Not installed" : engine.tag}
                                 </span>
                               </button>
                             );
                           })}
                         </div>
+
+                        {/* Missing LaTeX Distribution Auto-Install Banner */}
+                        {engineStatus !== null &&
+                          (!engineStatus.available ||
+                            ["pdflatex", "xelatex", "lualatex"].some(
+                              (e) => !engineStatus.engines.includes(e)
+                            )) && (
+                            <div
+                              style={{
+                                marginTop: "12px",
+                                padding: "12px 14px",
+                                borderRadius: "12px",
+                                backgroundColor: isLight
+                                  ? "rgba(217, 119, 6, 0.08)"
+                                  : "rgba(245, 158, 11, 0.09)",
+                                border: isLight
+                                  ? "1px solid rgba(217, 119, 6, 0.22)"
+                                  : "1px solid rgba(245, 158, 11, 0.2)",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "12px",
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "flex-start", gap: "10px", minWidth: 0 }}>
+                                <AlertTriangle
+                                  style={{
+                                    width: "15px",
+                                    height: "15px",
+                                    color: isLight ? "#b45309" : "#fbbf24",
+                                    flexShrink: 0,
+                                    marginTop: "2px",
+                                  }}
+                                />
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: "12px", fontWeight: 600, color: textLabel }}>
+                                    {engineStatus.available
+                                      ? "Some TeX engines are missing"
+                                      : "No LaTeX compiler found on system"}
+                                  </div>
+                                  <div style={{ fontSize: "11px", color: textMuted, marginTop: "2px" }}>
+                                    Download &amp; install MiKTeX to enable pdfLaTeX, XeLaTeX, and LuaLaTeX.
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={handleAutoInstallLatex}
+                                disabled={isInstallingLatex}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "6px",
+                                  padding: "7px 14px",
+                                  borderRadius: "9px",
+                                  fontSize: "11.5px",
+                                  fontWeight: 600,
+                                  backgroundColor: isLight ? "#18181b" : "#ffffff",
+                                  color: isLight ? "#fafaf8" : "#000000",
+                                  border: "none",
+                                  cursor: isInstallingLatex ? "wait" : "pointer",
+                                  opacity: isInstallingLatex ? 0.7 : 1,
+                                  flexShrink: 0,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                <Download
+                                  className={isInstallingLatex ? "animate-bounce" : ""}
+                                  style={{ width: "13px", height: "13px" }}
+                                />
+                                <span>
+                                  {isInstallingLatex
+                                    ? "Installing..."
+                                    : "Download & Auto-Install"}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+
+                        {installFeedback && (
+                          <div
+                            style={{
+                              marginTop: "10px",
+                              padding: "10px 12px",
+                              borderRadius: "10px",
+                              fontSize: "11.5px",
+                              backgroundColor: installFeedback.success
+                                ? isLight ? "rgba(22, 163, 74, 0.12)" : "rgba(34, 197, 94, 0.14)"
+                                : isLight ? "rgba(225, 29, 72, 0.09)" : "rgba(244, 63, 94, 0.14)",
+                              color: installFeedback.success
+                                ? isLight ? "#15803d" : "#4ade80"
+                                : isLight ? "#be123c" : "#fda4af",
+                            }}
+                          >
+                            {installFeedback.message}
+                          </div>
+                        )}
                       </div>
 
                       {/* Editor Font Size */}
@@ -1034,7 +1297,7 @@ export default function Home() {
           ) : (
             <>
           {/* Top Header Bar */}
-          <header className="h-16 px-8 flex items-center justify-between border-b border-transparent shrink-0">
+          <header className="relative z-10 h-16 px-8 flex items-center justify-between border-b border-transparent shrink-0">
             {/* Page Title */}
             <h1 className="text-base font-semibold text-white tracking-tight">
               Your Projects
@@ -1115,7 +1378,7 @@ export default function Home() {
           </header>
 
           {/* Projects View */}
-          <section className="flex-1 px-8 pt-4 overflow-y-auto custom-scrollbar">
+          <section className="relative z-10 flex-1 px-8 pt-4 overflow-y-auto custom-scrollbar">
             {filteredProjects.length === 0 ? (
               <div className="flex flex-col items-center justify-center min-h-[460px] h-full text-center select-none py-6 pointer-events-none">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -45,6 +45,7 @@ import {
   Code2,
 } from "lucide-react";
 import AiSettingsDialog from "./AiSettingsDialog";
+import CoralLogo from "./CoralLogo";
 import TreeView from "./TreeView";
 import PixelLoader from "./PixelLoader";
 import EditorToolbar from "./EditorToolbar";
@@ -2055,12 +2056,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             title="Back to Projects"
             className="w-7 h-7 rounded-lg flex items-center justify-center mb-1.5 hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/coralsvg.svg"
-              alt="Coral"
-              className="w-4 h-4 object-contain"
-            />
+            <CoralLogo className="w-4 h-4 object-contain" />
           </button>
 
           {/* 1. Files */}
@@ -2383,12 +2379,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 overscroll-contain touch-pan-y space-y-3 pt-1">
                   {chatMessages.length === 0 ? (
                     <div className="py-6 px-3 text-center flex flex-col items-center">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/coralsvg.svg"
-                        alt="Coral"
-                        className="w-6 h-6 mx-auto mb-2 object-contain opacity-40"
-                      />
+                      <CoralLogo className="w-6 h-6 mx-auto mb-2 object-contain opacity-40" />
                       <p className="text-xs text-zinc-300 font-medium">No conversation yet</p>
                       <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
                         Ask Coral AI to fix compiler errors, format equations, or generate tables.
@@ -2994,7 +2985,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         )}
 
         {/* Center Content: Universal FileViewer OR Monaco Code Editor */}
-        <div className="flex-1 w-full h-full overflow-hidden relative">
+        <div
+          data-allow-context-menu={!showFileViewer ? "true" : undefined}
+          className="flex-1 w-full h-full overflow-hidden relative"
+        >
           {showFileViewer && activeFile ? (
             <FileViewer
               file={activeFile}
@@ -3095,7 +3089,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               <div className="flex items-center gap-2">
                 <div className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center p-0.5 border border-white/10">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/coralsvg.svg" alt="Coral" className="w-3.5 h-3.5 object-contain opacity-90" />
+                  <CoralLogo className="w-3.5 h-3.5 object-contain opacity-90" />
                 </div>
                 <span className="font-semibold text-white text-[13px]">Coral AI</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-300 font-mono">
@@ -3274,7 +3268,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               title="Configure AI API Key & Provider"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/coralsvg.svg" alt="Coral" className="w-3.5 h-3.5 object-contain opacity-80" />
+              <CoralLogo className="w-3.5 h-3.5 object-contain opacity-80" />
               <span>{aiSettings.provider === "gemini" ? "Gemini" : aiSettings.provider === "openrouter" ? "OpenRouter" : "OpenAI"}</span>
             </button>
             <input

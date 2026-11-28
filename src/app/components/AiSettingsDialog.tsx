@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   ChevronDown,
 } from "lucide-react";
+import CoralLogo from "./CoralLogo";
 import {
   AiProvider,
   AiSettings,
@@ -218,7 +219,7 @@ export default function AiSettingsDialog({
               }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/coralsvg.svg" alt="Coral" className="w-4 h-4 object-contain opacity-90" />
+              <CoralLogo className="w-4 h-4 object-contain opacity-90" />
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#ffffff", letterSpacing: "-0.01em" }}>

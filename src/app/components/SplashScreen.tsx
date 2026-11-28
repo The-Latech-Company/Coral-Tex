@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import CoralLogo from "./CoralLogo";
 
 interface SplashScreenProps {
   onDone: () => void;
@@ -50,10 +51,8 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
           animation: "logoIn 0.6s ease-out 0.1s forwards",
         }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/coralsvg.svg"
-          alt="Coral"
+        <CoralLogo
+          className=""
           style={{ width: "100%", height: "100%", objectFit: "contain" }}
         />
       </div>
@@ -72,7 +71,7 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
           animation: "textIn 0.5s ease-out 0.75s forwards",
         }}
       >
-        Coral
+        Coral TeX
       </div>
 
       <style>{`

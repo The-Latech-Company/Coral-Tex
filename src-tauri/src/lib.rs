@@ -21,22 +21,74 @@ pub struct EngineStatus {
     pub engines: Vec<String>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+pub struct InstallResult {
+    pub success: bool,
+    pub method: String,
+    pub message: String,
+    pub logs: String,
+}
+
+fn hidden_cmd(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Resolve a TeX/PDF binary name, checking PATH first and then common Windows MiKTeX / TeX Live install folders.
+fn resolve_tex_binary(bin: &str) -> String {
+    if let Ok(out) = hidden_cmd(bin).arg("--version").output() {
+        if out.status.success() {
+            return bin.to_string();
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        let exe = if bin.to_lowercase().ends_with(".exe") {
+            bin.to_string()
+        } else {
+            format!("{}.exe", bin)
+        };
+
+        let mut candidate_dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            candidate_dirs.push(PathBuf::from(local_app).join("Programs").join("MiKTeX").join("miktex").join("bin").join("x64"));
+        }
+        if let Ok(prog_files) = std::env::var("ProgramFiles") {
+            let pf = PathBuf::from(prog_files);
+            candidate_dirs.push(pf.join("MiKTeX").join("miktex").join("bin").join("x64"));
+            candidate_dirs.push(pf.join("MiKTeX 2.9").join("miktex").join("bin").join("x64"));
+        }
+        for year in ["2027", "2026", "2025", "2024", "2023", "2022"] {
+            candidate_dirs.push(PathBuf::from(format!("C:\\texlive\\{}\\bin\\windows", year)));
+            candidate_dirs.push(PathBuf::from(format!("C:\\texlive\\{}\\bin\\win32", year)));
+        }
+
+        for dir in candidate_dirs {
+            let full = dir.join(&exe);
+            if full.exists() {
+                return full.to_string_lossy().to_string();
+            }
+        }
+    }
+
+    bin.to_string()
+}
+
 #[tauri::command]
 fn check_latex_engines() -> EngineStatus {
     let candidates = ["pdflatex", "xelatex", "lualatex", "latexmk"];
     let mut available_engines = Vec::new();
 
     for &engine in &candidates {
-        let mut cmd = Command::new(engine);
-        cmd.arg("--version");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-
-        if let Ok(output) = cmd.output() {
+        let resolved = resolve_tex_binary(engine);
+        if let Ok(output) = hidden_cmd(&resolved).arg("--version").output() {
             if output.status.success() {
                 available_engines.push(engine.to_string());
             }
@@ -46,6 +98,154 @@ fn check_latex_engines() -> EngineStatus {
     EngineStatus {
         available: !available_engines.is_empty(),
         engines: available_engines,
+    }
+}
+
+#[tauri::command]
+async fn install_latex_distribution() -> Result<InstallResult, String> {
+    tauri::async_runtime::spawn_blocking(|| install_latex_distribution_inner())
+        .await
+        .map_err(|e| format!("Installer thread error: {}", e))?
+}
+
+fn install_latex_distribution_inner() -> Result<InstallResult, String> {
+    #[cfg(not(windows))]
+    {
+        return Ok(InstallResult {
+            success: false,
+            method: "unsupported".to_string(),
+            message: "Automatic installation is currently supported on Windows. Please install TeX Live or MacTeX using your package manager.".to_string(),
+            logs: String::new(),
+        });
+    }
+
+    #[cfg(windows)]
+    {
+        let mut logs = String::new();
+
+        // 1. Try winget silent install of MiKTeX (includes pdflatex, xelatex, lualatex)
+        if let Ok(winget_check) = hidden_cmd("winget").arg("--version").output() {
+            if winget_check.status.success() {
+                logs.push_str("Attempting MiKTeX install via winget...\n");
+                let winget_res = hidden_cmd("winget")
+                    .args([
+                        "install",
+                        "--id",
+                        "MiKTeX.MiKTeX",
+                        "--exact",
+                        "--accept-package-agreements",
+                        "--accept-source-agreements",
+                        "--silent",
+                    ])
+                    .output();
+
+                if let Ok(out) = winget_res {
+                    let stdout = String::from_utf8_lossy(&out.stdout);
+                    let stderr = String::from_utf8_lossy(&out.stderr);
+                    logs.push_str(&stdout);
+                    logs.push_str("\n");
+                    logs.push_str(&stderr);
+
+                    let status_after = check_latex_engines();
+                    if status_after.available {
+                        return Ok(InstallResult {
+                            success: true,
+                            method: "winget".to_string(),
+                            message: format!(
+                                "MiKTeX installed successfully ({}).",
+                                status_after.engines.join(", ")
+                            ),
+                            logs,
+                        });
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: download official MiKTeX 64-bit basic installer and run unattended
+        let installer_path = std::env::temp_dir().join("basic-miktex-x64.exe");
+        let installer_url =
+            "https://miktex.org/download/ctan/systems/win32/miktex/setup/windows-x64/basic-miktex-x64.exe";
+        logs.push_str("\nDownloading official MiKTeX installer...\n");
+
+        let dl_out = hidden_cmd("curl.exe")
+            .args([
+                "-L",
+                "--fail",
+                "--retry",
+                "2",
+                "-o",
+                &installer_path.to_string_lossy(),
+                installer_url,
+            ])
+            .output();
+
+        let downloaded = match dl_out {
+            Ok(out) if out.status.success() && installer_path.exists() => true,
+            _ => {
+                // PowerShell Invoke-WebRequest fallback
+                let ps_cmd = format!(
+                    "Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing",
+                    installer_url,
+                    installer_path.to_string_lossy().replace('\'', "''")
+                );
+                matches!(
+                    hidden_cmd("powershell").args(["-NoProfile", "-Command", &ps_cmd]).output(),
+                    Ok(out) if out.status.success() && installer_path.exists()
+                )
+            }
+        };
+
+        if !downloaded {
+            return Ok(InstallResult {
+                success: false,
+                method: "download".to_string(),
+                message: "Could not download MiKTeX installer automatically. Please check your internet connection or download from miktex.org.".to_string(),
+                logs,
+            });
+        }
+
+        logs.push_str("Running MiKTeX installer (unattended)...\n");
+        let run_res = hidden_cmd(&installer_path.to_string_lossy())
+            .args(["--unattended", "--auto-install=yes", "--shared=no"])
+            .output();
+
+        let _ = fs::remove_file(&installer_path);
+
+        match run_res {
+            Ok(out) => {
+                logs.push_str(&String::from_utf8_lossy(&out.stdout));
+                logs.push_str(&String::from_utf8_lossy(&out.stderr));
+                let status_after = check_latex_engines();
+                if status_after.available || out.status.success() {
+                    return Ok(InstallResult {
+                        success: status_after.available,
+                        method: "miktex-installer".to_string(),
+                        message: if status_after.available {
+                            format!(
+                                "MiKTeX installed successfully ({}).",
+                                status_after.engines.join(", ")
+                            )
+                        } else {
+                            "MiKTeX installer finished. Click Re-check or restart Coral if engines don't appear yet.".to_string()
+                        },
+                        logs,
+                    });
+                }
+                Ok(InstallResult {
+                    success: false,
+                    method: "miktex-installer".to_string(),
+                    message: "MiKTeX installer did not complete unattended. You can download and run it manually from miktex.org.".to_string(),
+                    logs,
+                })
+            }
+            Err(e) => Ok(InstallResult {
+                success: false,
+                method: "miktex-installer".to_string(),
+                message: format!("Failed to launch MiKTeX installer: {}", e),
+                logs,
+            }),
+        }
     }
 }
 
@@ -215,7 +415,8 @@ fn compile_latex_inner(
     // Helper closure to invoke the chosen LaTeX compiler engine
     // `draft_pass`: when true, uses -draftmode to skip PDF generation (faster intermediate passes)
     let run_latex = |engine: &str, file: &str, dir: &std::path::Path, draft_pass: bool| -> Result<std::process::Output, std::io::Error> {
-        let mut cmd = Command::new(engine);
+        let resolved_engine = resolve_tex_binary(engine);
+        let mut cmd = hidden_cmd(&resolved_engine);
         cmd.arg("-file-line-error")
             .arg("-interaction=batchmode")
             .arg("-no-shell-escape");
@@ -227,13 +428,6 @@ fn compile_latex_inner(
             cmd.arg("-halt-on-error");
         }
         cmd.arg(file).current_dir(dir);
-
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
         cmd.output()
     };
 
@@ -268,13 +462,8 @@ fn compile_latex_inner(
 
         if bcf_path.exists() {
             // Document uses biblatex with biber
-            let mut biber_cmd = Command::new("biber");
+            let mut biber_cmd = hidden_cmd(&resolve_tex_binary("biber"));
             biber_cmd.arg(&stem).current_dir(&work_dir);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                biber_cmd.creation_flags(0x08000000);
-            }
             if let Ok(biber_out) = biber_cmd.output() {
                 if biber_out.status.success() {
                     ran_bib = true;
@@ -284,13 +473,8 @@ fn compile_latex_inner(
             if let Ok(aux_content) = fs::read_to_string(&aux_path) {
                 // If document references an external .bib file, run bibtex
                 if aux_content.contains("\\bibdata{") {
-                    let mut bib_cmd = Command::new("bibtex");
+                    let mut bib_cmd = hidden_cmd(&resolve_tex_binary("bibtex"));
                     bib_cmd.arg(&stem).current_dir(&work_dir);
-                    #[cfg(windows)]
-                    {
-                        use std::os::windows::process::CommandExt;
-                        bib_cmd.creation_flags(0x08000000);
-                    }
                     if let Ok(bib_out) = bib_cmd.output() {
                         if bib_out.status.success() {
                             ran_bib = true;
@@ -492,7 +676,8 @@ pub fn run() {
         .plugin(tauri_plugin_log::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             check_latex_engines,
-            compile_latex
+            compile_latex,
+            install_latex_distribution
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

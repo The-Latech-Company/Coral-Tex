@@ -322,7 +322,4 @@ html[data-theme="light"] .hover\:text-zinc-300:hover {
   color: #18181b !important;
 }
 
-/* Make the cream SVG logo dark ink on light background */
-html[data-theme="light"] img[src="/coralsvg.svg"] {
-  filter: brightness(0.16);
-}
+

@@ -418,7 +418,7 @@ fn compile_latex_inner(
         let resolved_engine = resolve_tex_binary(engine);
         let mut cmd = hidden_cmd(&resolved_engine);
         cmd.arg("-file-line-error")
-            .arg("-interaction=batchmode")
+            .arg("-interaction=nonstopmode")
             .arg("-no-shell-escape");
         if draft_pass && engine != "xelatex" && engine != "lualatex" {
             // -draftmode skips PDF output — only produces .aux/.toc/.bbl (pdflatex only)
@@ -532,7 +532,24 @@ fn compile_latex_inner(
             }
         }
     }
-    let combined_logs = format!("{}\n{}", stdout_str, stderr_str);
+    // Strip harmless MiKTeX update reminder noise so real LaTeX diagnostics stay clear
+    let clean_stderr: Vec<&str> = stderr_str
+        .lines()
+        .filter(|l| !l.contains("So far, you have not checked for MiKTeX updates"))
+        .collect();
+    let mut combined_logs = format!("{}\n{}", stdout_str.trim_end(), clean_stderr.join("\n"))
+        .trim()
+        .to_string();
+
+    // Ensure full .log diagnostics are available if compilation failed with sparse console output
+    if !output.status.success() {
+        let log_file_path = work_dir.join(format!("{}.log", stem));
+        if let Ok(disk_log) = fs::read_to_string(&log_file_path) {
+            if !combined_logs.contains("!") && disk_log.contains("!") {
+                combined_logs = format!("{}\n\n--- {}.log ---\n{}", combined_logs, stem, disk_log);
+            }
+        }
+    }
 
     // Extract error line number if available (e.g., "./main.tex:21: Undefined control sequence" or "l.21")
     let mut detected_line: Option<u32> = None;

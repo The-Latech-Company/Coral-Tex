@@ -43,7 +43,13 @@ import {
   Upload,
   Eye,
   Code2,
+  RefreshCw,
 } from "lucide-react";
+import {
+  paraphraseText,
+  ParaphraseMode,
+  extractContentWordsForThesaurus,
+} from "@/lib/paraphraser";
 import AiSettingsDialog from "./AiSettingsDialog";
 import CoralLogo from "./CoralLogo";
 import TreeView from "./TreeView";
@@ -840,6 +846,127 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [deleteIsFolder, setDeleteIsFolder] = useState(false);
   const [sourceOverrideFiles, setSourceOverrideFiles] = useState<Record<string, "preview" | "source">>({});
   const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  // Rule-based LaTeX-safe paraphraser state
+  const [isParaphraserOpen, setIsParaphraserOpen] = useState(false);
+  const [paraphraseInput, setParaphraseInput] = useState("");
+  const [paraphraseMode, setParaphraseMode] = useState<ParaphraseMode>("academic");
+  const [paraphraseVariant, setParaphraseVariant] = useState(0);
+  const [paraphraseCopied, setParaphraseCopied] = useState(false);
+  const [thesaurusMap, setThesaurusMap] = useState<Record<string, string[]>>({});
+  const thesaurusCacheRef = useRef<Record<string, string[]>>({});
+  const paraphraseRangeRef = useRef<{
+    startLineNumber: number;
+    startColumn: number;
+    endLineNumber: number;
+    endColumn: number;
+  } | null>(null);
+  const openParaphraserRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    if (!isParaphraserOpen || !paraphraseInput.trim()) return;
+    const words = extractContentWordsForThesaurus(paraphraseInput);
+    const missing = words.filter((w) => !(w in thesaurusCacheRef.current));
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    import("@tauri-apps/api/core")
+      .then(({ invoke }) =>
+        invoke<Record<string, string[]>>("lookup_thesaurus_words", { words: missing })
+      )
+      .then((found) => {
+        if (cancelled || !found) return;
+        for (const w of missing) {
+          thesaurusCacheRef.current[w] = found[w] ?? [];
+        }
+        setThesaurusMap({ ...thesaurusCacheRef.current });
+      })
+      .catch(() => {
+        // Fallback gracefully to local rules if running outside Tauri desktop runtime
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isParaphraserOpen, paraphraseInput]);
+
+  const paraphraseResult = React.useMemo(
+    () => paraphraseText(paraphraseInput, paraphraseMode, paraphraseVariant, thesaurusMap),
+    [paraphraseInput, paraphraseMode, paraphraseVariant, thesaurusMap]
+  );
+
+  const openParaphraser = () => {
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    let initialText = "";
+    paraphraseRangeRef.current = null;
+
+    if (editor && model) {
+      const sel = editor.getSelection();
+      if (sel && !sel.isEmpty()) {
+        initialText = model.getValueInRange(sel);
+        paraphraseRangeRef.current = {
+          startLineNumber: sel.startLineNumber,
+          startColumn: sel.startColumn,
+          endLineNumber: sel.endLineNumber,
+          endColumn: sel.endColumn,
+        };
+      } else {
+        const pos = editor.getPosition();
+        if (pos) {
+          const lineCount = model.getLineCount();
+          let startLine = pos.lineNumber;
+          let endLine = pos.lineNumber;
+          while (startLine > 1 && model.getLineContent(startLine - 1).trim() !== "") {
+            startLine--;
+          }
+          while (endLine < lineCount && model.getLineContent(endLine + 1).trim() !== "") {
+            endLine++;
+          }
+          const range = {
+            startLineNumber: startLine,
+            startColumn: 1,
+            endLineNumber: endLine,
+            endColumn: model.getLineMaxColumn(endLine),
+          };
+          const paragraphText = model.getValueInRange(range);
+          if (paragraphText.trim().length > 0) {
+            initialText = paragraphText;
+            paraphraseRangeRef.current = range;
+          } else if (sel) {
+            paraphraseRangeRef.current = {
+              startLineNumber: sel.startLineNumber,
+              startColumn: sel.startColumn,
+              endLineNumber: sel.endLineNumber,
+              endColumn: sel.endColumn,
+            };
+          }
+        }
+      }
+    }
+
+    setParaphraseInput(initialText);
+    setParaphraseVariant(0);
+    setParaphraseCopied(false);
+    setIsParaphraserOpen(true);
+  };
+  openParaphraserRef.current = openParaphraser;
+
+  const applyParaphrasedText = (text: string) => {
+    const editor = editorRef.current;
+    const range = paraphraseRangeRef.current;
+    if (!editor || !range || !text.trim()) return;
+    editor.focus();
+    editor.executeEdits("paraphraser", [
+      {
+        range,
+        text,
+        forceMoveMarkers: true,
+      },
+    ]);
+    updateActiveContent(editor.getValue());
+    setIsParaphraserOpen(false);
+  };
 
   // Load files and cached PDF preview from IndexedDB
   useEffect(() => {
@@ -1950,6 +2077,17 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       setCursorLine(e.position.lineNumber);
     });
 
+    // Right-click context menu action for the offline rule-based paraphraser
+    editor.addAction({
+      id: "coral.paraphraseSelection",
+      label: "Paraphrase Text (Rule-Based)",
+      contextMenuGroupId: "9_cutcopypaste",
+      contextMenuOrder: 5,
+      run: () => {
+        openParaphraserRef.current?.();
+      },
+    });
+
     // Focus editor
     editor.focus();
   };
@@ -2981,6 +3119,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             onWrap={handleToolbarWrap}
             onInsert={handleToolbarInsert}
             onToggleComment={handleToolbarToggleComment}
+            onOpenParaphraser={openParaphraser}
           />
         )}
 
@@ -3998,6 +4137,307 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               >
                 Clear History
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Offline Rule-Based LaTeX-Safe Paraphraser Modal */}
+      {isParaphraserOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center backdrop-blur-sm animate-in fade-in duration-150"
+          style={{
+            padding: "16px",
+            backgroundColor: isLightTheme ? "rgba(24, 24, 27, 0.35)" : "rgba(0, 0, 0, 0.72)",
+          }}
+          onClick={() => setIsParaphraserOpen(false)}
+        >
+          <div
+            className="select-text flex flex-col overflow-hidden shadow-2xl"
+            style={{
+              width: "760px",
+              maxWidth: "calc(100vw - 32px)",
+              maxHeight: "calc(100vh - 32px)",
+              borderRadius: "20px",
+              backgroundColor: isLightTheme ? "#eeeeea" : "#181818",
+              border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.14)" : "1px solid rgba(255, 255, 255, 0.1)",
+              color: isLightTheme ? "#18181b" : "#f4f4f5",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div
+              className="flex items-center justify-between"
+              style={{
+                padding: "18px 24px",
+                gap: "14px",
+                borderBottom: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
+              }}
+            >
+              <div className="flex items-center min-w-0" style={{ gap: "12px" }}>
+                <div
+                  className="flex items-center justify-center shrink-0"
+                  style={{
+                    width: "34px",
+                    height: "34px",
+                    borderRadius: "10px",
+                    backgroundColor: isLightTheme ? "#e4e3de" : "#242424",
+                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
+                  }}
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[14px] font-semibold tracking-tight leading-snug">
+                    Rule-Based Paraphraser
+                  </h3>
+                  <p
+                    className="text-[11.5px] leading-snug"
+                    style={{
+                      marginTop: "2px",
+                      color: isLightTheme ? "#52525b" : "#a1a1aa",
+                    }}
+                  >
+                    Offline rewriting that keeps LaTeX math, citations, commands, and comments untouched.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsParaphraserOpen(false)}
+                className="flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                style={{
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "8px",
+                  color: isLightTheme ? "#52525b" : "#a1a1aa",
+                }}
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mode Selector & Variant Controls */}
+            <div
+              className="flex flex-wrap items-center justify-between"
+              style={{
+                padding: "12px 24px",
+                gap: "12px",
+                backgroundColor: isLightTheme ? "#e6e5e0" : "#141414",
+                borderBottom: isLightTheme ? "1px solid rgba(24, 24, 27, 0.08)" : "1px solid rgba(255, 255, 255, 0.06)",
+              }}
+            >
+              <div
+                className="flex flex-wrap items-center"
+                style={{
+                  gap: "6px",
+                }}
+              >
+                {(
+                  [
+                    { id: "academic", label: "Academic" },
+                    { id: "concise", label: "Concise" },
+                    { id: "formal", label: "Formal" },
+                    { id: "standard", label: "Standard" },
+                  ] as const
+                ).map((m) => {
+                  const active = paraphraseMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setParaphraseMode(m.id);
+                        setParaphraseVariant(0);
+                      }}
+                      className="text-[12px] font-medium cursor-pointer transition-all"
+                      style={{
+                        padding: "6px 13px",
+                        borderRadius: "8px",
+                        backgroundColor: active
+                          ? isLightTheme
+                            ? "#18181b"
+                            : "#ffffff"
+                          : isLightTheme
+                            ? "rgba(24, 24, 27, 0.06)"
+                            : "rgba(255, 255, 255, 0.06)",
+                        color: active
+                          ? isLightTheme
+                            ? "#fafaf8"
+                            : "#09090b"
+                          : isLightTheme
+                            ? "#3f3f46"
+                            : "#d4d4d8",
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setParaphraseVariant((v) => v + 1)}
+                disabled={!paraphraseInput.trim()}
+                className="text-[12px] font-medium flex items-center cursor-pointer disabled:opacity-40 transition-colors"
+                style={{
+                  padding: "6px 13px",
+                  borderRadius: "8px",
+                  gap: "6px",
+                  backgroundColor: isLightTheme ? "#f5f4f0" : "#222222",
+                  border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.14)" : "1px solid rgba(255, 255, 255, 0.12)",
+                  color: isLightTheme ? "#18181b" : "#e4e4e7",
+                }}
+                title="Cycle rule variants for alternative phrasing"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span>Next Variant #{paraphraseVariant + 1}</span>
+              </button>
+            </div>
+
+            {/* Source Input & Paraphrased Output */}
+            <div
+              className="grid grid-cols-1 md:grid-cols-2 overflow-y-auto"
+              style={{
+                padding: "20px 24px",
+                gap: "18px",
+              }}
+            >
+              <div className="flex flex-col" style={{ gap: "8px" }}>
+                <div className="flex items-center justify-between text-[11.5px] font-medium">
+                  <span style={{ color: isLightTheme ? "#52525b" : "#a1a1aa" }}>
+                    Original Text
+                  </span>
+                  <span style={{ color: isLightTheme ? "#71717a" : "#71717a" }}>
+                    {paraphraseResult.originalWords} words
+                  </span>
+                </div>
+                <textarea
+                  value={paraphraseInput}
+                  onChange={(e) => setParaphraseInput(e.target.value)}
+                  placeholder="Select text in the editor or paste a LaTeX paragraph here..."
+                  rows={8}
+                  className="w-full text-[12.5px] leading-relaxed font-mono resize-none focus:outline-none"
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: "12px",
+                    backgroundColor: isLightTheme ? "#f7f6f2" : "#0e0e0e",
+                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.08)",
+                    color: isLightTheme ? "#18181b" : "#e4e4e7",
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-col" style={{ gap: "8px" }}>
+                <div className="flex items-center justify-between text-[11.5px] font-medium">
+                  <span style={{ color: isLightTheme ? "#52525b" : "#a1a1aa" }}>
+                    Paraphrased Preview
+                  </span>
+                  <span style={{ color: isLightTheme ? "#15803d" : "#4ade80" }}>
+                    {paraphraseResult.paraphrasedWords} words • {paraphraseResult.changesCount} edits
+                  </span>
+                </div>
+                <textarea
+                  readOnly
+                  value={paraphraseResult.output}
+                  placeholder="Paraphrased output appears instantaneously here..."
+                  rows={8}
+                  className="w-full text-[12.5px] leading-relaxed font-mono resize-none focus:outline-none"
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: "12px",
+                    backgroundColor: isLightTheme ? "#f7f6f2" : "#111111",
+                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.1)",
+                    color: isLightTheme ? "#18181b" : "#f4f4f5",
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div
+              className="flex flex-wrap items-center justify-between"
+              style={{
+                padding: "14px 24px",
+                gap: "12px",
+                borderTop: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
+                backgroundColor: isLightTheme ? "#e6e5e0" : "#141414",
+              }}
+            >
+              <div
+                className="text-[11.5px] flex items-center"
+                style={{ color: isLightTheme ? "#52525b" : "#a1a1aa" }}
+              >
+                <span>
+                  {paraphraseResult.protectedCount} protected LaTeX{" "}
+                  {paraphraseResult.protectedCount === 1 ? "token" : "tokens"}
+                  {paraphraseResult.lexiconCount > 0 ? " • WordNet lexicon active" : ""}
+                </span>
+              </div>
+
+              <div className="flex items-center" style={{ gap: "10px" }}>
+                <button
+                  type="button"
+                  onClick={() => setIsParaphraserOpen(false)}
+                  className="text-xs font-medium cursor-pointer transition-colors"
+                  style={{
+                    padding: "8px 16px",
+                    borderRadius: "8px",
+                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.15)" : "1px solid rgba(255, 255, 255, 0.12)",
+                    color: isLightTheme ? "#3f3f46" : "#d4d4d8",
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!paraphraseResult.output.trim()}
+                  onClick={() => {
+                    navigator.clipboard.writeText(paraphraseResult.output);
+                    setParaphraseCopied(true);
+                    setTimeout(() => setParaphraseCopied(false), 1500);
+                  }}
+                  className="text-xs font-medium flex items-center cursor-pointer disabled:opacity-40 transition-colors"
+                  style={{
+                    padding: "8px 16px",
+                    borderRadius: "8px",
+                    gap: "6px",
+                    backgroundColor: isLightTheme ? "#f5f4f0" : "#222222",
+                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.15)" : "1px solid rgba(255, 255, 255, 0.12)",
+                    color: isLightTheme ? "#18181b" : "#f4f4f5",
+                  }}
+                >
+                  {paraphraseCopied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+                {paraphraseRangeRef.current && (
+                  <button
+                    type="button"
+                    disabled={!paraphraseResult.output.trim()}
+                    onClick={() => applyParaphrasedText(paraphraseResult.output)}
+                    className="text-xs font-semibold cursor-pointer disabled:opacity-40 transition-colors shadow-sm"
+                    style={{
+                      padding: "8px 18px",
+                      borderRadius: "8px",
+                      backgroundColor: isLightTheme ? "#18181b" : "#ffffff",
+                      color: isLightTheme ? "#fafaf8" : "#09090b",
+                    }}
+                  >
+                    Replace in Editor
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

@@ -15,18 +15,21 @@ import {
   Code,
   Underline,
   Quote,
+  RefreshCw,
 } from "lucide-react";
 
 interface EditorToolbarProps {
   onWrap: (before: string, after: string, defaultText?: string) => void;
   onInsert: (text: string, cursorOffsetInside?: number) => void;
   onToggleComment: () => void;
+  onOpenParaphraser?: () => void;
 }
 
 export default function EditorToolbar({
   onWrap,
   onInsert,
   onToggleComment,
+  onOpenParaphraser,
 }: EditorToolbarProps) {
   const [openDropdown, setOpenDropdown] = useState<
     "heading" | "math" | "symbols" | "label" | "more" | null
@@ -603,6 +606,21 @@ export default function EditorToolbar({
           </div>
         )}
       </div>
+
+      {/* 11. Rule-Based Paraphraser (Right-aligned) */}
+      {onOpenParaphraser && (
+        <div className="ml-auto flex items-center">
+          <button
+            type="button"
+            onClick={onOpenParaphraser}
+            className="h-6 px-2.5 rounded-md flex items-center gap-1.5 bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white transition-colors cursor-pointer text-[11px] font-medium"
+            title="Paraphrase selected text (offline, LaTeX-safe)"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Paraphrase</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

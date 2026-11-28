@@ -670,6 +670,74 @@ fn compile_latex_inner(
     }
 }
 
+#[tauri::command]
+fn lookup_thesaurus_words(words: Vec<String>) -> HashMap<String, Vec<String>> {
+    let mut results = HashMap::new();
+    for raw in words.into_iter().take(120) {
+        let key = raw.trim().to_lowercase();
+        if key.len() < 3 || !key.chars().all(|c| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        if results.contains_key(&key) {
+            continue;
+        }
+
+        let mut syns: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(key.clone());
+
+        let push_clean = |candidates: Vec<String>, syns: &mut Vec<String>, seen: &mut std::collections::HashSet<String>| {
+            for cand in candidates {
+                let normalized = cand.replace('_', " ").trim().to_lowercase();
+                if normalized.len() < 3 || normalized.split_whitespace().count() > 2 {
+                    continue;
+                }
+                if !normalized.chars().all(|c| c.is_ascii_alphabetic() || c == ' ' || c == '-') {
+                    continue;
+                }
+                if seen.insert(normalized.clone()) {
+                    syns.push(normalized);
+                    if syns.len() >= 12 {
+                        break;
+                    }
+                }
+            }
+        };
+
+        push_clean(thesaurus::synonyms(&key), &mut syns, &mut seen);
+
+        // Fallback lookup on regular English singular/base forms if inflected word had few hits
+        if syns.is_empty() && key.len() > 5 {
+            if let Some(stem) = key.strip_suffix("ies") {
+                let base = format!("{}y", stem);
+                for base_syn in thesaurus::synonyms(&base) {
+                    if let Some(s_stem) = base_syn.strip_suffix('y') {
+                        push_clean(vec![format!("{}ies", s_stem)], &mut syns, &mut seen);
+                    }
+                }
+            } else if let Some(base) = key.strip_suffix('s') {
+                if !key.ends_with("ss") && !key.ends_with("us") && !key.ends_with("is") {
+                    for base_syn in thesaurus::synonyms(base) {
+                        if !base_syn.contains(' ') && !base_syn.ends_with('s') {
+                            let plural = if base_syn.ends_with("sh") || base_syn.ends_with("ch") || base_syn.ends_with('x') {
+                                format!("{}es", base_syn)
+                            } else {
+                                format!("{}s", base_syn)
+                            };
+                            push_clean(vec![plural], &mut syns, &mut seen);
+                        }
+                    }
+                }
+            }
+        }
+
+        if !syns.is_empty() {
+            results.insert(key, syns);
+        }
+    }
+    results
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -677,7 +745,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             check_latex_engines,
             compile_latex,
-            install_latex_distribution
+            install_latex_distribution,
+            lookup_thesaurus_words
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

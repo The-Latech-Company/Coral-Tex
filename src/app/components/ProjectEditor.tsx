@@ -47,6 +47,7 @@ import {
   RefreshCw,
   Archive,
   Replace,
+  GitBranch,
 } from "lucide-react";
 import {
   paraphraseText,
@@ -79,6 +80,34 @@ import {
   findLatexSourceLine,
   PdfTextPage,
 } from "@/lib/pdfTextSync";
+import GitPanel from "./GitPanel";
+import {
+  GitHubSettingsModal,
+  PublishGitHubModal,
+  GitDiffModal,
+} from "./GitHubModal";
+import {
+  GitStatusResult,
+  GitCommitEntry,
+  GitHubUser,
+  GitHubRepo,
+  getGitSettings,
+  getCachedGitHubUser,
+  fetchGitHubUser,
+  setCachedGitHubUser,
+  gitGetStatus,
+  gitInit,
+  gitStageFiles,
+  gitUnstageFiles,
+  gitDiscardFile,
+  gitDiffFile,
+  gitCommit,
+  gitLog,
+  gitCheckoutBranch,
+  gitSetRemote,
+  gitPush,
+  gitPull,
+} from "@/lib/git";
 
 interface Project {
   id: string;
@@ -488,7 +517,7 @@ function findRootTexDocument(
 
 export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [activeTab, setActiveTab] = useState<
-    "chats" | "files" | "search" | "history" | "notifications" | "debug"
+    "chats" | "files" | "search" | "history" | "notifications" | "debug" | "git"
   >("files");
   const [projectSearchQuery, setProjectSearchQuery] = useState("");
   const [compileHistory, setCompileHistory] = useState<
@@ -1021,7 +1050,6 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             name === ".keep" ||
             name === ".gitkeep" ||
             name === ".DS_Store" ||
-            name === ".gitignore" ||
             name === "Thumbs.db" ||
             name.startsWith("._")
           ) {
@@ -2281,7 +2309,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   }, [compileLogs]);
 
   const handleActivityClick = (
-    tab: "chats" | "files" | "search" | "history" | "notifications" | "debug"
+    tab: "chats" | "files" | "search" | "history" | "notifications" | "debug" | "git"
   ) => {
     if (sidebarOpen && activeTab === tab) {
       setSidebarOpen(false);
@@ -2290,6 +2318,266 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       setSidebarOpen(true);
     }
   };
+
+  /* ── Git & GitHub Integration State ── */
+  const [gitStatus, setGitStatus] = useState<GitStatusResult | null>(null);
+  const [gitCommits, setGitCommits] = useState<GitCommitEntry[]>([]);
+  const [ghUser, setGhUser] = useState<GitHubUser | null>(() => getCachedGitHubUser());
+  const [isGitBusy, setIsGitBusy] = useState(false);
+  const [gitError, setGitError] = useState<string | null>(null);
+  const [gitNotice, setGitNotice] = useState<string | null>(null);
+  const [showGitSettingsModal, setShowGitSettingsModal] = useState(false);
+  const [showPublishGitHubModal, setShowPublishGitHubModal] = useState(false);
+  const [diffModalState, setDiffModalState] = useState<{
+    isOpen: boolean;
+    filePath: string;
+    diffText: string;
+  }>({ isOpen: false, filePath: "", diffText: "" });
+
+  const applySyncedFilesFromGit = (syncedFiles: ProjectFile[] | null) => {
+    if (!syncedFiles) return;
+    setFiles(syncedFiles);
+    idbSet(storageKey, syncedFiles);
+    const currentStillExists = syncedFiles.find((f) => f.name === activeFileName);
+    const nextActive = currentStillExists || findRootTexDocument(syncedFiles, activeFileName) || syncedFiles[0];
+    if (nextActive) {
+      setActiveFileName(nextActive.name);
+    }
+    handleRecompile(syncedFiles);
+  };
+
+  const refreshGitState = async (silent = false) => {
+    if (!silent) {
+      setIsGitBusy(true);
+      setGitError(null);
+    }
+    try {
+      const status = await gitGetStatus(project.id, files);
+      setGitStatus(status);
+      if (status.initialized) {
+        const log = await gitLog(project.id, 25);
+        setGitCommits(log);
+      } else {
+        setGitCommits([]);
+      }
+    } catch (err: unknown) {
+      if (!silent) {
+        setGitError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (!silent) setIsGitBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const settings = getGitSettings();
+    if (settings.githubToken && !ghUser) {
+      fetchGitHubUser(settings.githubToken)
+        .then((u) => {
+          setGhUser(u);
+          setCachedGitHubUser(u);
+        })
+        .catch(() => {});
+    }
+  }, [ghUser]);
+
+  useEffect(() => {
+    if (!sidebarOpen || activeTab !== "git") return;
+    const timer = setTimeout(() => {
+      refreshGitState(true);
+    }, 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sidebarOpen, activeTab, files]);
+
+  const handleGitInit = async () => {
+    setIsGitBusy(true);
+    setGitError(null);
+    setGitNotice(null);
+    try {
+      const status = await gitInit(project.id, files);
+      setGitStatus(status);
+      setGitNotice("Git repository initialized.");
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleGitStage = async (paths: string[], all = false) => {
+    setIsGitBusy(true);
+    setGitError(null);
+    try {
+      const status = await gitStageFiles(project.id, paths, all);
+      setGitStatus(status);
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleGitUnstage = async (paths: string[], all = false) => {
+    setIsGitBusy(true);
+    setGitError(null);
+    try {
+      const status = await gitUnstageFiles(project.id, paths, all);
+      setGitStatus(status);
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleGitDiscard = async (path: string, isUntracked: boolean) => {
+    setIsGitBusy(true);
+    setGitError(null);
+    setGitNotice(null);
+    try {
+      const res = await gitDiscardFile(project.id, path, isUntracked);
+      applySyncedFilesFromGit(res.files);
+      setGitNotice(res.message);
+      await refreshGitState(true);
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleGitViewDiff = async (path: string, staged: boolean) => {
+    setGitError(null);
+    try {
+      const diffText = await gitDiffFile(project.id, path, staged);
+      setDiffModalState({ isOpen: true, filePath: path, diffText });
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleGitCommit = async (message: string, pushAfter = false) => {
+    setIsGitBusy(true);
+    setGitError(null);
+    setGitNotice(null);
+    try {
+      const settings = getGitSettings();
+      const status = await gitCommit(
+        project.id,
+        message,
+        settings.authorName || ghUser?.name || ghUser?.login,
+        settings.authorEmail || ghUser?.email || (ghUser ? `${ghUser.login}@users.noreply.github.com` : undefined)
+      );
+      setGitStatus(status);
+      const log = await gitLog(project.id, 25);
+      setGitCommits(log);
+      if (pushAfter && status.remote_url) {
+        const pushRes = await gitPush(project.id, status.branch, settings.githubToken);
+        setGitNotice(pushRes.message);
+        await refreshGitState(true);
+      } else {
+        setGitNotice("Committed changes.");
+      }
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleGitCheckoutBranch = async (branch: string, create = false) => {
+    setIsGitBusy(true);
+    setGitError(null);
+    setGitNotice(null);
+    try {
+      const res = await gitCheckoutBranch(project.id, branch, create);
+      applySyncedFilesFromGit(res.files);
+      setGitNotice(res.message);
+      await refreshGitState(true);
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleGitPush = async () => {
+    if (!gitStatus) return;
+    setIsGitBusy(true);
+    setGitError(null);
+    setGitNotice(null);
+    try {
+      const settings = getGitSettings();
+      const res = await gitPush(project.id, gitStatus.branch, settings.githubToken);
+      setGitNotice(res.message);
+      await refreshGitState(true);
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleGitPull = async () => {
+    if (!gitStatus) return;
+    setIsGitBusy(true);
+    setGitError(null);
+    setGitNotice(null);
+    try {
+      const settings = getGitSettings();
+      const res = await gitPull(project.id, gitStatus.branch, settings.githubToken);
+      applySyncedFilesFromGit(res.files);
+      setGitNotice(res.message);
+      await refreshGitState(true);
+    } catch (err: unknown) {
+      setGitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handlePublishNewGitHubRepo = async (repo: GitHubRepo) => {
+    setIsGitBusy(true);
+    setGitError(null);
+    setGitNotice(null);
+    try {
+      let currentStatus = await gitSetRemote(project.id, repo.clone_url);
+      const log = await gitLog(project.id, 1);
+      if (log.length === 0) {
+        const settings = getGitSettings();
+        await gitStageFiles(project.id, [], true);
+        currentStatus = await gitCommit(
+          project.id,
+          "Initial commit from Coral TeX",
+          settings.authorName || ghUser?.name || ghUser?.login,
+          settings.authorEmail || ghUser?.email || (ghUser ? `${ghUser.login}@users.noreply.github.com` : undefined)
+        );
+      }
+      const settings = getGitSettings();
+      const pushRes = await gitPush(project.id, currentStatus.branch, settings.githubToken);
+      setGitNotice(`Published to ${repo.full_name} (${pushRes.message})`);
+      await refreshGitState(true);
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const handleLinkRemoteUrl = async (url: string) => {
+    setIsGitBusy(true);
+    setGitError(null);
+    try {
+      const status = await gitSetRemote(project.id, url);
+      setGitStatus(status);
+      setGitNotice("Remote origin updated.");
+    } finally {
+      setIsGitBusy(false);
+    }
+  };
+
+  const gitChangeCount = gitStatus
+    ? gitStatus.staged.length + gitStatus.unstaged.length + gitStatus.untracked.length
+    : 0;
 
   const activeExt = getExtension(activeFileName);
   const activeCanEditAsText = activeFile ? isTextEditableFile(activeFile) : true;
@@ -2424,6 +2712,24 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             <History className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
 
+          {/* 4. Source Control (Git & GitHub) */}
+          <button
+            type="button"
+            onClick={() => handleActivityClick("git")}
+            title={`Source Control (Git & GitHub)${gitChangeCount > 0 ? ` (${gitChangeCount})` : ""}`}
+            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "git"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
+          >
+            <GitBranch className="w-3.5 h-3.5" strokeWidth={1.75} />
+            {gitChangeCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-sky-500 text-[9px] font-semibold text-white flex items-center justify-center leading-none">
+                {gitChangeCount > 99 ? "99" : gitChangeCount}
+              </span>
+            )}
+          </button>
+
           {/* 4. Diagnostics / Notifications */}
           <button
             type="button"
@@ -2499,6 +2805,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 {activeTab === "chats" && `Coral AI${chatMessages.length > 0 ? ` (${chatMessages.length})` : ""}`}
                 {activeTab === "search" && "Search"}
                 {activeTab === "history" && "History"}
+                {activeTab === "git" && "Source Control"}
                 {activeTab === "notifications" && `Diagnostics${parsedDiagnostics.length > 0 ? ` (${parsedDiagnostics.length})` : ""}`}
                 {activeTab === "debug" && "Compiler Logs"}
               </span>
@@ -2887,6 +3194,27 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     ))
                   )}
                 </div>
+              ) : activeTab === "git" ? (
+                <GitPanel
+                  status={gitStatus}
+                  commits={gitCommits}
+                  ghUser={ghUser}
+                  isBusy={isGitBusy}
+                  error={gitError}
+                  notice={gitNotice}
+                  onRefresh={() => refreshGitState(false)}
+                  onInitRepo={handleGitInit}
+                  onStageFiles={handleGitStage}
+                  onUnstageFiles={handleGitUnstage}
+                  onDiscardFile={handleGitDiscard}
+                  onViewDiff={handleGitViewDiff}
+                  onCommit={handleGitCommit}
+                  onCheckoutBranch={handleGitCheckoutBranch}
+                  onPush={handleGitPush}
+                  onPull={handleGitPull}
+                  onOpenPublishModal={() => setShowPublishGitHubModal(true)}
+                  onOpenSettingsModal={() => setShowGitSettingsModal(true)}
+                />
               ) : activeTab === "notifications" ? (
                 /* Diagnostics & Warnings Panel */
                 <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 space-y-1.5 pt-1">
@@ -4849,6 +5177,28 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           </button>
         </div>
       )}
+
+      {/* Git & GitHub Modals */}
+      <GitHubSettingsModal
+        isOpen={showGitSettingsModal}
+        onClose={() => setShowGitSettingsModal(false)}
+        onUpdated={(user) => setGhUser(user)}
+      />
+      <PublishGitHubModal
+        isOpen={showPublishGitHubModal}
+        defaultRepoName={project.title}
+        currentRemoteUrl={gitStatus?.remote_url ?? null}
+        onClose={() => setShowPublishGitHubModal(false)}
+        onPublishNewRepo={handlePublishNewGitHubRepo}
+        onLinkRemoteUrl={handleLinkRemoteUrl}
+        onOpenSettings={() => setShowGitSettingsModal(true)}
+      />
+      <GitDiffModal
+        isOpen={diffModalState.isOpen}
+        filePath={diffModalState.filePath}
+        diffText={diffModalState.diffText}
+        onClose={() => setDiffModalState((prev) => ({ ...prev, isOpen: false }))}
+      />
 
       {/* Dragging Overlay to prevent iframes/monaco/canvas from stealing mouse events */}
       {(isResizingSidebar || isResizingPdf || isResizingFiles || isResizingLogDrawer || isResizingSnippet) && (

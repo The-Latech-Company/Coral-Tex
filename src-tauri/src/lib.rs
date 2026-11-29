@@ -4,6 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+mod git;
+
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct CompileResult {
     pub success: bool,
@@ -29,7 +31,7 @@ pub struct InstallResult {
     pub logs: String,
 }
 
-fn hidden_cmd(program: &str) -> Command {
+pub(crate) fn hidden_cmd(program: &str) -> Command {
     let mut cmd = Command::new(program);
     #[cfg(windows)]
     {
@@ -763,7 +765,22 @@ pub fn run() {
             check_latex_engines,
             compile_latex,
             install_latex_distribution,
-            lookup_thesaurus_words
+            lookup_thesaurus_words,
+            git::git_detect_gh_token,
+            git::git_get_status,
+            git::git_init,
+            git::git_stage_files,
+            git::git_unstage_files,
+            git::git_discard_file,
+            git::git_diff_file,
+            git::git_commit,
+            git::git_log,
+            git::git_checkout_branch,
+            git::git_set_remote,
+            git::git_push,
+            git::git_pull,
+            git::git_clone_repo,
+            git::git_delete_repo
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

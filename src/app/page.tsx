@@ -28,6 +28,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import AiSettingsDialog from "./components/AiSettingsDialog";
+import { CloneGitHubModal, GitHubSettingsModal, GitHubIcon } from "./components/GitHubModal";
+import { gitCloneRepo, gitDeleteRepo, getGitSettings } from "@/lib/git";
 import CoralLogo from "./components/CoralLogo";
 import { getAiSettings, getActiveApiKey, AiSettings } from "@/lib/ai";
 import { getMimeTypeForExt } from "./components/FileViewer";
@@ -200,6 +202,8 @@ export default function Home() {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const [isCloneModalOpen, setIsCloneModalOpen] = useState(false);
+  const [isGitSettingsOpen, setIsGitSettingsOpen] = useState(false);
   const [activeNav, setActiveNav] = useState<"projects" | "settings">("projects");
   const [defaultEngine, setDefaultEngine] = useState("pdflatex");
   const [editorFontSize, setEditorFontSize] = useState("13");
@@ -461,6 +465,37 @@ export default function Home() {
     }
   };
 
+  const handleCloneFromGitHub = async (url: string, repoName: string) => {
+    const newId = Date.now().toString();
+    const settings = getGitSettings();
+    const clonedFiles = await gitCloneRepo(newId, url, settings.githubToken);
+
+    let detectedTitle = "";
+    for (const f of clonedFiles) {
+      if (f.name.endsWith(".tex")) {
+        const titleMatch = f.content.match(/\\title\{([^}]+)\}/);
+        if (titleMatch) {
+          detectedTitle = titleMatch[1].replace(/\\\\/g, " ").trim();
+          break;
+        }
+      }
+    }
+
+    const newProj: Project = {
+      id: newId,
+      title: detectedTitle || repoName || "GitHub Project",
+      updated: "Just now",
+      createdAt: Date.now(),
+      variant: (projects.length % 2) + 1,
+    };
+
+    await idbSet(`coral_project_files_${newProj.id}`, clonedFiles);
+    const updated = [newProj, ...projects];
+    saveProjects(updated);
+    setActiveProject(newProj);
+    setLoadingProject(newProj);
+  };
+
   const confirmDeleteProject = () => {
     if (!projectToDelete) return;
     const targetId = projectToDelete.id;
@@ -468,6 +503,7 @@ export default function Home() {
     saveProjects(updated);
     idbDelete(`coral_project_files_${targetId}`);
     idbDelete(`coral_project_thumb_${targetId}`);
+    gitDeleteRepo(targetId);
     idbDelete(`coral_project_pdf_${targetId}`);
     idbDelete(`helix_project_files_${targetId}`);
     idbDelete(`helix_project_thumb_${targetId}`);
@@ -1370,6 +1406,16 @@ export default function Home() {
                 className="hidden"
               />
 
+              {/* Clone from GitHub Pill */}
+              <button
+                onClick={() => setIsCloneModalOpen(true)}
+                className="h-8 px-3 rounded-full bg-[#252525] hover:bg-[#2c2c2c] border border-white/5 text-zinc-200 text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Clone Repository from GitHub"
+              >
+                <GitHubIcon className="w-3.5 h-3.5 text-zinc-300" />
+                <span>GitHub</span>
+              </button>
+
               {/* Import Dropdown Pill */}
               <button
                 onClick={() => fileInputRef.current?.click()}
@@ -1763,6 +1809,18 @@ export default function Home() {
         isOpen={isAiDialogOpen}
         onClose={() => setIsAiDialogOpen(false)}
         onSaved={(saved) => setAiSettings(saved)}
+      />
+
+      {/* GitHub Clone & Settings Modals */}
+      <CloneGitHubModal
+        isOpen={isCloneModalOpen}
+        onClose={() => setIsCloneModalOpen(false)}
+        onClone={handleCloneFromGitHub}
+        onOpenSettings={() => setIsGitSettingsOpen(true)}
+      />
+      <GitHubSettingsModal
+        isOpen={isGitSettingsOpen}
+        onClose={() => setIsGitSettingsOpen(false)}
       />
     </div>
   );

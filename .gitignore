@@ -20,6 +20,9 @@
 # production
 /build
 /dist/
+/landing/node_modules/
+/landing/dist/
+/landing/.astro/
 
 # misc
 .DS_Store

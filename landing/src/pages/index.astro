@@ -1,0 +1,562 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import HeaderNav from "../components/HeaderNav";
+import InteractiveTabs from "../components/InteractiveTabs";
+import FaqAccordion from "../components/FaqAccordion";
+---
+
+<BaseLayout>
+  <HeaderNav client:load />
+
+  <main id="main-content">
+    <!-- 1. Hero -->
+    <section id="top" class="hero-section">
+      <div class="container hero-inner">
+        <h1 class="hero-title">
+          <span class="hero-line hero-arrive" style="--arrive-delay: 0ms;">
+            Compile cleanly with
+            <span class="inline-icon-badge" style="--pop-delay: 200ms;" aria-hidden="true">
+              <span class="inline-dot dot-green"></span>
+            </span>
+            pdflatex,
+          </span>
+          <span class="hero-line hero-arrive" style="--arrive-delay: 90ms;">
+            <span class="inline-icon-badge" style="--pop-delay: 270ms;" aria-hidden="true">
+              <span class="inline-dot dot-blue"></span>
+            </span>
+            xelatex,
+            <span class="inline-icon-badge" style="--pop-delay: 340ms;" aria-hidden="true">
+              <span class="inline-dot dot-amber"></span>
+            </span>
+            lualatex,
+            <span class="inline-icon-badge" style="--pop-delay: 410ms;" aria-hidden="true">
+              <span class="inline-dot dot-violet"></span>
+            </span>
+            WordNet
+          </span>
+          <span class="hero-line hero-arrive" style="--arrive-delay: 180ms;">
+            and full offline speed
+          </span>
+        </h1>
+
+        <p class="hero-subtitle hero-arrive" style="--arrive-delay: 260ms;">
+          Write papers, theses, and technical manuscripts locally on Windows—with selectable PDF previews,
+          double-click source sync, and zero cloud queues.
+        </p>
+
+        <div class="hero-ctas hero-arrive" style="--arrive-delay: 320ms;">
+          <a
+            class="btn btn-glow"
+            href="https://github.com/The-Latech-Company/Coral-Tex/releases/tag/v1.0.1"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>Download v1.0.1 MSIX</span>
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/The-Latech-Company/Coral-Tex"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>View Source</span>
+            <svg class="btn-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M5 12h14M13 5l7 7-7 7" />
+            </svg>
+          </a>
+        </div>
+
+        <!-- Outer #f4f4f4 Frame + Light Raised App Window Preview -->
+        <div class="hero-outer-frame hero-arrive" style="--arrive-delay: 380ms;">
+          <div class="hero-window" role="region" aria-label="Coral TeX workspace preview">
+            <div class="window-bar">
+              <span class="window-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
+              <span>Coral TeX — Spectral Harmonic Routing</span>
+              <span>v1.0.1 • Windows x64</span>
+            </div>
+
+            <div class="window-body">
+              <div class="win-sidebar">
+                <div class="win-label">Files</div>
+                <div class="win-file is-active">main.tex</div>
+                <div class="win-file">references.bib</div>
+                <div class="win-file">figures/circuit.png</div>
+                <div class="win-file">sn-jnl.cls</div>
+              </div>
+
+              <div class="win-editor">
+                <div><span class="code-kw">\section</span><span class="code-arg">&#123;Experimental Framework&#125;</span></div>
+                <div><span class="code-cmt">% Escaped \% stays highlighted normally</span></div>
+                <div>Accuracy collapsed from <span class="code-kw">81.19\%</span> to</div>
+                <div><span class="code-kw">21.78\%</span> under zeroing (<span class="code-math">$L_0, L_1$</span>).</div>
+                <div><span class="code-kw">\cite</span><span class="code-arg">&#123;petsiuk2018&#125;</span></div>
+              </div>
+
+              <div class="win-preview">
+                <div class="paper-card">
+                  <h3>4 Experimental Framework</h3>
+                  <p>
+                    Accuracy collapsed from 81.19% to 21.78% under zeroing (<em>L₀, L₁</em>) [17].
+                    Double-click any phrase in the PDF to jump straight to line 24.
+                  </p>
+                </div>
+                <div class="win-status-bar">
+                  <span>Compiled via pdflatex • 20 pages</span>
+                  <span>0 errors</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Toolchain Strip -->
+    <section class="engines-strip blur-arrive" aria-label="Supported Local LaTeX Engines">
+      <div class="container engines-inner">
+        <span class="engines-caption">Native support for every standard TeX toolchain</span>
+        <ul class="engines-row">
+          <li>pdflatex</li>
+          <li>xelatex</li>
+          <li>lualatex</li>
+          <li>latexmk</li>
+          <li>bibtex / biber</li>
+          <li>MiKTeX &amp; TeX Live</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 3. Split Intro + Fanned 4-Card Showcase -->
+    <section id="workflow" class="section">
+      <div class="container">
+        <div class="split-intro blur-arrive">
+          <h2 class="section-title">Your papers shouldn't wait for cloud queues.</h2>
+          <p class="section-desc" style="margin-top: 0;">
+            Every second spent waiting for remote compile timeouts breaks writing flow. Coral TeX compiles directly
+            on your CPU and keeps unpublished manuscripts strictly on your machine.
+          </p>
+        </div>
+
+        <div class="fan-grid">
+          <article class="fan-card blur-arrive" style="--arrive-delay: 0ms;">
+            <span class="fan-tag">Multi-Pass</span>
+            <h3>Instant Local Builds</h3>
+            <p>Draft, BibTeX/Biber, and final PDF passes run automatically without upload limits.</p>
+          </article>
+          <article class="fan-card blur-arrive" style="--arrive-delay: 70ms;">
+            <span class="fan-tag">SyncTeX Jump</span>
+            <h3>Selectable PDF Text</h3>
+            <p>Drag-select PDF text cleanly and double-click any line to jump straight into Monaco.</p>
+          </article>
+          <article class="fan-card blur-arrive" style="--arrive-delay: 140ms;">
+            <span class="fan-tag">WordNet Offline</span>
+            <h3>LaTeX-Safe Paraphraser</h3>
+            <p>Rewrite prose across 4 tones while keeping math, citations, and commands intact.</p>
+          </article>
+          <article class="fan-card blur-arrive" style="--arrive-delay: 210ms;">
+            <span class="fan-tag">Portable</span>
+            <h3>One-Click ZIP Export</h3>
+            <p>Bundle .tex files, figures, and live unsaved edits into a clean submission archive.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 2x2 Bento (3 Light Cards + 1 Black Accent Card) -->
+    <section id="features" class="section" style="padding-top: 0;">
+      <div class="container">
+        <div class="section-header-center blur-arrive">
+          <h2 class="section-title">See how Coral TeX speeds up every draft</h2>
+          <p class="section-desc">
+            A calm, deterministic desktop workspace built for long academic and technical sessions.
+          </p>
+        </div>
+
+        <div class="bento-2x2">
+          <article class="bento-tile blur-arrive" style="--arrive-delay: 0ms;">
+            <div class="bento-visual">
+              <div class="win-label">Compiler Diagnostics</div>
+              <div class="bento-mask-fade">
+                \begin&#123;equation&#125; \mathcal&#123;L&#125; =
+                <span class="bento-wavy-err">\undefinedSeq&#123;x&#125;</span>
+                + \lambda \|w\|_2^2 \end&#123;equation&#125;
+              </div>
+            </div>
+            <div>
+              <h3>Pinpoint compile errors</h3>
+              <p>Parses -interaction=nonstopmode logs and filters MiKTeX update noise automatically.</p>
+            </div>
+          </article>
+
+          <article class="bento-tile blur-arrive" style="--arrive-delay: 80ms;">
+            <div class="bento-visual">
+              <div class="win-label">Available Engines</div>
+              <div style="display: flex; gap: var(--space-3); flex-wrap: wrap;">
+                <span class="inline-badge"><span class="inline-dot dot-green"></span>pdflatex</span>
+                <span class="inline-badge"><span class="inline-dot dot-blue"></span>xelatex</span>
+                <span class="inline-badge"><span class="inline-dot dot-amber"></span>lualatex</span>
+              </div>
+            </div>
+            <div>
+              <h3>Switch engines per project</h3>
+              <p>Use pdflatex for standard journals or XeLaTeX/LuaLaTeX for custom system fonts.</p>
+            </div>
+          </article>
+
+          <article class="bento-tile blur-arrive" style="--arrive-delay: 160ms;">
+            <div class="bento-visual">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-4);">
+                <span class="win-label" style="margin: 0;">LaTeX-Safe Paraphrasing</span>
+                <span class="status-pill">Suggested Fix</span>
+              </div>
+              <div class="bento-fix-bar" style="font-family: var(--font-family-mono); font-size: var(--font-size-xs);">
+                "show $E=mc^2$" → "demonstrate $E=mc^2$"
+              </div>
+            </div>
+            <div>
+              <h3>Offline WordNet + rules</h3>
+              <p>Protects math spans, \cite&#123;&#125;, \ref&#123;&#125;, and % comments with zero API calls.</p>
+            </div>
+          </article>
+
+          <article class="bento-tile is-dark blur-arrive" style="--arrive-delay: 240ms;">
+            <div class="bento-visual">
+              <div class="metric-hero">100% Local</div>
+              <div class="metric-sub">0.0 KB uploaded • Zero telemetry • Offline ready</div>
+              <div class="bento-seg-bar" aria-hidden="true">
+                <span class="bento-seg" style="flex: 42; background-color: #22a447;"></span>
+                <span class="bento-seg" style="flex: 28; background-color: #0a4bff;"></span>
+                <span class="bento-seg" style="flex: 18; background-color: #f59e0b;"></span>
+                <span class="bento-seg" style="flex: 12; background-color: #52525b;"></span>
+              </div>
+            </div>
+            <div>
+              <h3>Private by architecture</h3>
+              <p>Your drafts, figures, and notes stay in local IndexedDB and your machine's filesystem.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Interactive Showcase -->
+    <section id="how-it-works" class="section blur-arrive" style="padding-top: 0;">
+      <div class="container">
+        <div class="section-header-center">
+          <h2 class="section-title">Write, compile, verify, and ship</h2>
+          <p class="section-desc">
+            Step through each stage to inspect how Coral TeX keeps every draft fast and deterministic.
+          </p>
+        </div>
+
+        <InteractiveTabs client:load />
+      </div>
+    </section>
+
+    <!-- 6. Isometric Graph + 4 Stat Cards -->
+    <section class="section" style="padding-top: 0;">
+      <div class="container">
+        <div class="iso-split blur-arrive">
+          <div>
+            <h2 class="section-title">Go from draft to submission-ready PDF</h2>
+            <p class="section-desc" style="margin-bottom: var(--space-8);">
+              Multi-file outlines, .bib citation hover hints, universal figure previews, and one-click ZIP exports
+              keep large multi-section papers organized.
+            </p>
+            <a
+              class="btn btn-dark"
+              href="https://github.com/The-Latech-Company/Coral-Tex/releases/tag/v1.0.1"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Get Coral TeX v1.0.1
+            </a>
+          </div>
+
+          <div class="iso-diagram" aria-hidden="true">
+            <svg viewBox="0 0 360 220" width="360" height="220" fill="none">
+              <g stroke="#d4d4d8" stroke-width="1">
+                <polygon points="180,25 320,95 180,165 40,95" fill="#ffffff" />
+                <line x1="110" y1="60" x2="250" y2="130" />
+                <line x1="250" y1="60" x2="110" y2="130" />
+                <line x1="145" y1="42" x2="285" y2="112" />
+                <line x1="215" y1="42" x2="75" y2="112" />
+              </g>
+              <rect x="148" y="76" width="64" height="36" rx="8" fill="#000000" />
+              <text x="180" y="99" text-anchor="middle" fill="#ffffff" font-size="11" font-family="Inter, sans-serif" font-weight="600">Coral TeX</text>
+              <rect x="44" y="34" width="76" height="24" rx="6" fill="#ffffff" stroke="#e4e4e7" />
+              <text x="82" y="50" text-anchor="middle" fill="#111111" font-size="10" font-family="monospace">main.tex</text>
+              <rect x="240" y="34" width="76" height="24" rx="6" fill="#ffffff" stroke="#e4e4e7" />
+              <text x="278" y="50" text-anchor="middle" fill="#111111" font-size="10" font-family="monospace">pdflatex</text>
+              <rect x="234" y="156" width="84" height="24" rx="6" fill="#ffffff" stroke="#e4e4e7" />
+              <text x="276" y="172" text-anchor="middle" fill="#111111" font-size="10" font-family="monospace">WordNet</text>
+              <rect x="42" y="156" width="84" height="24" rx="6" fill="#ffffff" stroke="#e4e4e7" />
+              <text x="84" y="172" text-anchor="middle" fill="#111111" font-size="10" font-family="monospace">paper.pdf</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="stats-4col">
+          <div class="stat-card blur-arrive" style="--arrive-delay: 0ms;">
+            <p class="stat-num">4</p>
+            <p class="stat-label">Supported LaTeX engines</p>
+          </div>
+          <div class="stat-card blur-arrive" style="--arrive-delay: 70ms;">
+            <p class="stat-num">100%</p>
+            <p class="stat-label">Offline core &amp; paraphraser</p>
+          </div>
+          <div class="stat-card blur-arrive" style="--arrive-delay: 140ms;">
+            <p class="stat-num">2</p>
+            <p class="stat-label">Dark &amp; Calm Light themes</p>
+          </div>
+          <div class="stat-card blur-arrive" style="--arrive-delay: 210ms;">
+            <p class="stat-num">6.8 MB</p>
+            <p class="stat-label">Signed Windows x64 MSIX</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Highlights Bento (Blue-Black Featured Card + 4 Light Cards) -->
+    <section class="section" style="padding-top: 0;">
+      <div class="container">
+        <div class="section-header-center blur-arrive">
+          <h2 class="section-title">Built for researchers, students, and engineers</h2>
+          <p class="section-desc">
+            Designed around fast local iteration without giving up modern editor ergonomics.
+          </p>
+        </div>
+
+        <div class="highlights-grid">
+          <div class="featured-blue-card blur-arrive" style="--arrive-delay: 0ms;">
+            <blockquote>
+              “Local Rust compilation with instant PDF text selection and WordNet paraphrasing makes
+              writing camera-ready IEEE and Springer papers effortless—even on flights.”
+            </blockquote>
+            <div>
+              <div style="font-weight: 600; font-size: var(--font-size-md);">SHRØ • Open-Source Release</div>
+              <div style="font-size: var(--font-size-xs); opacity: 0.75;">Coral TeX v1.0.1 • MIT License</div>
+            </div>
+          </div>
+
+          <div class="highlight-col">
+            <div class="highlight-card">
+              <p>Multi-pass BibTeX &amp; Biber runs resolve citations and tables of contents automatically.</p>
+              <div class="highlight-meta">Automatic Cross-References</div>
+            </div>
+            <div class="highlight-card">
+              <p>Monaco editor with custom LaTeX tokenization—properly handling escaped \% and \$ characters.</p>
+              <div class="highlight-meta">LaTeX IntelliSense</div>
+            </div>
+          </div>
+
+          <div class="highlight-col">
+            <div class="highlight-card">
+              <p>Guided Settings check detects missing TeX engines and helps set up MiKTeX cleanly.</p>
+              <div class="highlight-meta">Zero-Friction Setup</div>
+            </div>
+            <div class="highlight-card">
+              <p>Optional BYOK support for Gemini, OpenRouter, and OpenAI when you want AI assistance.</p>
+              <div class="highlight-meta">Strict Local Privacy</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Editions / Distribution Cards (Matches 3-Card Light / Black / Light Rhythm) -->
+    <section id="download" class="section" style="padding-top: 0;">
+      <div class="container">
+        <div class="section-header-center blur-arrive">
+          <h2 class="section-title">Open source. Free to use locally.</h2>
+          <p class="section-desc">
+            Install the native Windows MSIX package or build directly from source.
+          </p>
+        </div>
+
+        <div class="editions-grid">
+          <div class="edition-card blur-arrive" style="--arrive-delay: 0ms;">
+            <div>
+              <div class="card-kicker">Source Build</div>
+              <div class="edition-price">MIT License</div>
+              <p class="card-text">Clone and customize the full Next.js + Rust Tauri codebase.</p>
+              <ul class="edition-list">
+                <li>✓ Full Rust &amp; React source</li>
+                <li>✓ Repeatable MSIX build script</li>
+                <li>✓ Community PRs welcome</li>
+              </ul>
+            </div>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/The-Latech-Company/Coral-Tex"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Clone Repository
+            </a>
+          </div>
+
+          <div class="edition-card is-featured blur-arrive" style="--arrive-delay: 90ms;">
+            <div>
+              <div class="card-kicker" style="color: var(--color-text-inverse);">Recommended</div>
+              <div class="edition-price">Windows MSIX</div>
+              <p class="card-text" style="color: var(--color-text-inverse);">
+                Pre-built signed v1.0.1 x64 desktop installer ready for Windows 10 &amp; 11.
+              </p>
+              <ul class="edition-list">
+                <li>✓ 6.83 MB lightweight binary</li>
+                <li>✓ Offline WordNet + LaTeX engine</li>
+                <li>✓ Includes SHR.CoralTex.cer</li>
+              </ul>
+            </div>
+            <a
+              class="btn btn-primary"
+              href="https://github.com/The-Latech-Company/Coral-Tex/releases/tag/v1.0.1"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Download v1.0.1 Release
+            </a>
+          </div>
+
+          <div class="edition-card blur-arrive" style="--arrive-delay: 180ms;">
+            <div>
+              <div class="card-kicker">Optional AI</div>
+              <div class="edition-price">BYOK</div>
+              <p class="card-text">Connect your own provider key only when you want AI snippet help.</p>
+              <ul class="edition-list">
+                <li>✓ Google Gemini, OpenRouter, OpenAI</li>
+                <li>✓ Keys stored locally on device</li>
+                <li>✓ 100% disabled by default</li>
+              </ul>
+            </div>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/The-Latech-Company/Coral-Tex/blob/main/PRIVACY.md"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Read Privacy Policy
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. FAQ -->
+    <section id="faq" class="section blur-arrive" style="padding-top: 0;">
+      <div class="container">
+        <div class="faq-header-split">
+          <div>
+            <h2 class="section-title">Questions, answered</h2>
+            <p class="section-desc">Everything you need to know before installing Coral TeX.</p>
+          </div>
+          <div class="faq-support-box">
+            <span>Have another question?</span>
+            <a
+              class="btn btn-dark btn-sm"
+              href="https://github.com/The-Latech-Company/Coral-Tex/issues"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open GitHub Issue
+            </a>
+          </div>
+        </div>
+
+        <FaqAccordion client:load />
+      </div>
+    </section>
+
+    <!-- 10. Final Minimal Centered CTA -->
+    <section class="final-cta blur-arrive">
+      <div class="container">
+        <div class="final-logo-tile">
+          <img src="/assets/corallogosvg.svg" alt="" width={24} height={24} />
+        </div>
+        <h2 class="section-title">Write your next paper offline tomorrow</h2>
+        <p class="section-desc" style="max-width: 480px; margin-inline: auto;">
+          Fast local compilation, selectable PDF sync, and private workspaces on Windows.
+        </p>
+        <div class="hero-ctas">
+          <a
+            class="btn btn-dark"
+            href="https://github.com/The-Latech-Company/Coral-Tex/releases/tag/v1.0.1"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Download v1.0.1
+          </a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/The-Latech-Company/Coral-Tex"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Star on GitHub
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Minimal 5-Column Footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a class="brand-link" href="#top">
+            <img class="brand-mark" src="/assets/corallogosvg.svg" alt="" width={22} height={22} />
+            <span>Coral TeX</span>
+          </a>
+          <p class="section-desc" style="font-size: var(--font-size-sm); max-width: 260px;">
+            Offline-first LaTeX IDE &amp; compiler for Windows.
+          </p>
+        </div>
+
+        <div>
+          <h3 class="footer-heading">Product</h3>
+          <ul class="footer-links">
+            <li><a href="#features">Features</a></li>
+            <li><a href="#workflow">Workflow</a></li>
+            <li><a href="#download">Download</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-heading">Toolchain</h3>
+          <ul class="footer-links">
+            <li><a href="#features">pdflatex / xelatex</a></li>
+            <li><a href="#features">PDF SyncTeX</a></li>
+            <li><a href="#features">WordNet Paraphraser</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-heading">Community</h3>
+          <ul class="footer-links">
+            <li><a href="https://github.com/The-Latech-Company/Coral-Tex" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+            <li><a href="https://github.com/The-Latech-Company/Coral-Tex/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a></li>
+            <li><a href="https://github.com/The-Latech-Company/Coral-Tex/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="footer-heading">Legal</h3>
+          <ul class="footer-links">
+            <li><a href="https://github.com/The-Latech-Company/Coral-Tex/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy</a></li>
+            <li><a href="https://github.com/The-Latech-Company/Coral-Tex/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></li>
+            <li><a href="https://github.com/The-Latech-Company/Coral-Tex/blob/main/CODE_OF_CONDUCT.md" target="_blank" rel="noopener noreferrer">Code of Conduct</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 SHRØ (SREEHARI) • The-Latech-Company</span>
+        <span>Built with Astro, React, and semantic design tokens</span>
+      </div>
+    </div>
+  </footer>
+</BaseLayout>

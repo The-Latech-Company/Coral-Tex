@@ -50,6 +50,7 @@ import {
   GitBranch,
   Settings,
   FileText,
+  GraduationCap,
 } from "lucide-react";
 import {
   paraphraseText,
@@ -111,6 +112,8 @@ import {
   gitPull,
 } from "@/lib/git";
 import { generateDocxFromLatex } from "@/lib/docxExport";
+import ScholarPanel from "./ScholarPanel";
+import { ScholarPaper, formatBibtexEntry } from "@/lib/scholar";
 
 interface Project {
   id: string;
@@ -520,7 +523,7 @@ function findRootTexDocument(
 
 export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [activeTab, setActiveTab] = useState<
-    "chats" | "files" | "search" | "history" | "notifications" | "debug" | "git"
+    "chats" | "files" | "search" | "history" | "notifications" | "debug" | "git" | "cite"
   >("files");
   const [projectSearchQuery, setProjectSearchQuery] = useState("");
   const [compileHistory, setCompileHistory] = useState<
@@ -2349,7 +2352,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   }, [compileLogs]);
 
   const handleActivityClick = (
-    tab: "chats" | "files" | "search" | "history" | "notifications" | "debug" | "git"
+    tab: "chats" | "files" | "search" | "history" | "notifications" | "debug" | "git" | "cite"
   ) => {
     if (sidebarOpen && activeTab === tab) {
       setSidebarOpen(false);
@@ -2615,6 +2618,118 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     }
   };
 
+  const targetBibFile =
+    files.find((f) => f.name.toLowerCase() === "references.bib") ||
+    files.find((f) => f.name.toLowerCase().endsWith(".bib")) ||
+    null;
+
+  const handleCitePaper = (paper: ScholarPaper) => {
+    const { key, bibtex } = formatBibtexEntry(paper);
+    const bibName = targetBibFile ? targetBibFile.name : "references.bib";
+    const bibBaseName = bibName.replace(/\.bib$/i, "");
+
+    // 1. Append BibTeX entry to .bib file (or create references.bib) if not already present
+    const existingBib = files.find((f) => f.name === bibName);
+    let nextFiles = [...files];
+    if (existingBib) {
+      const alreadyHasKey = new RegExp(`@\\w+\\{\\s*${key}\\s*,`).test(existingBib.content);
+      const alreadyHasDoi = paper.doi ? existingBib.content.includes(paper.doi) : false;
+      if (!alreadyHasKey && !alreadyHasDoi) {
+        const sep = existingBib.content.trim().length > 0 ? "\n\n" : "";
+        const updatedBibContent = `${existingBib.content.trimEnd()}${sep}${bibtex}\n`;
+        nextFiles = nextFiles.map((f) =>
+          f.name === bibName ? { ...f, content: updatedBibContent } : f
+        );
+      }
+    } else {
+      nextFiles = [...nextFiles, { name: bibName, content: `${bibtex}\n` }];
+    }
+
+    // 2. Insert \cite{key} at current Monaco cursor (or copy to clipboard if in preview)
+    const citeSnippet = `\\cite{${key}}`;
+    let insertedInEditor = false;
+    if (editorRef.current && !showFileViewer) {
+      const selection = editorRef.current.getSelection();
+      if (selection) {
+        editorRef.current.executeEdits("scholarly-cite", [
+          { range: selection, text: citeSnippet, forceMoveMarkers: true },
+        ]);
+        insertedInEditor = true;
+      }
+    }
+    if (!insertedInEditor) {
+      navigator.clipboard.writeText(citeSnippet);
+    }
+
+    // 3. Ensure the root .tex file includes \bibliography{...} (or \addbibresource + \printbibliography)
+    //    so LaTeX resolves \cite{key} instead of rendering [?].
+    const rootTex = findRootTexDocument(nextFiles, activeFileName);
+    if (rootTex) {
+      const currentRootContent =
+        rootTex.name === activeFileName && editorRef.current
+          ? editorRef.current.getValue()
+          : rootTex.content;
+
+      let updatedRoot = currentRootContent;
+      const usesBiblatex = /\\usepackage(?:\[[^\]]*\])?\{[^}]*\bbiblatex\b[^}]*\}/.test(updatedRoot);
+      const hasBibliography =
+        /\\bibliography\{/.test(updatedRoot) ||
+        /\\begin\{thebibliography\}/.test(updatedRoot) ||
+        /\\printbibliography/.test(updatedRoot);
+
+      if (usesBiblatex) {
+        if (!/\\addbibresource\{/.test(updatedRoot) && /\\begin\{document\}/.test(updatedRoot)) {
+          updatedRoot = updatedRoot.replace(
+            /\\begin\{document\}/,
+            `\\addbibresource{${bibName}}\n\n\\begin{document}`
+          );
+        }
+        if (!/\\printbibliography/.test(updatedRoot) && /\\end\{document\}/.test(updatedRoot)) {
+          updatedRoot = updatedRoot.replace(
+            /\\end\{document\}/,
+            `\n\\printbibliography\n\n\\end{document}`
+          );
+        }
+      } else if (!hasBibliography) {
+        const bibBlock = `\\bibliographystyle{plain}\n\\bibliography{${bibBaseName}}`;
+        if (/\\end\{document\}/.test(updatedRoot)) {
+          updatedRoot = updatedRoot.replace(
+            /\\end\{document\}/,
+            `\n${bibBlock}\n\n\\end{document}`
+          );
+        } else {
+          updatedRoot = `${updatedRoot.trimEnd()}\n\n${bibBlock}\n`;
+        }
+      }
+
+      if (updatedRoot !== currentRootContent) {
+        nextFiles = nextFiles.map((f) =>
+          f.name === rootTex.name ? { ...f, content: updatedRoot } : f
+        );
+        if (rootTex.name === activeFileName && editorRef.current) {
+          const model = editorRef.current.getModel();
+          if (model) {
+            const pos = editorRef.current.getPosition();
+            editorRef.current.executeEdits("scholarly-bib-wire", [
+              { range: model.getFullModelRange(), text: updatedRoot, forceMoveMarkers: false },
+            ]);
+            if (pos) editorRef.current.setPosition(pos);
+          }
+        }
+      } else if (rootTex.name === activeFileName && editorRef.current) {
+        nextFiles = nextFiles.map((f) =>
+          f.name === rootTex.name ? { ...f, content: currentRootContent } : f
+        );
+      }
+    }
+
+    setFiles(nextFiles);
+    idbSet(storageKey, nextFiles);
+    if (insertedInEditor && editorRef.current) {
+      editorRef.current.focus();
+    }
+  };
+
   const gitChangeCount = gitStatus
     ? gitStatus.staged.length + gitStatus.unstaged.length + gitStatus.untracked.length
     : 0;
@@ -2770,6 +2885,19 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             )}
           </button>
 
+          {/* 5. Scholarly Search & Cite */}
+          <button
+            type="button"
+            onClick={() => handleActivityClick("cite")}
+            title="Scholarly Search & Cite"
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "cite"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+
           {/* 4. Diagnostics / Notifications */}
           <button
             type="button"
@@ -2846,6 +2974,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 {activeTab === "search" && "Search"}
                 {activeTab === "history" && "History"}
                 {activeTab === "git" && "Source Control"}
+                {activeTab === "cite" && "Scholarly Cite"}
                 {activeTab === "notifications" && `Diagnostics${parsedDiagnostics.length > 0 ? ` (${parsedDiagnostics.length})` : ""}`}
                 {activeTab === "debug" && "Compiler Logs"}
               </span>
@@ -3274,6 +3403,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   onPull={handleGitPull}
                   onOpenPublishModal={() => setShowPublishGitHubModal(true)}
                   onOpenSettingsModal={() => setShowGitSettingsModal(true)}
+                />
+              ) : activeTab === "cite" ? (
+                <ScholarPanel
+                  bibFileName={targetBibFile ? targetBibFile.name : null}
+                  onCitePaper={handleCitePaper}
                 />
               ) : activeTab === "notifications" ? (
                 /* Diagnostics & Warnings Panel */

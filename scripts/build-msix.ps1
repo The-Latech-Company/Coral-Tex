@@ -1,10 +1,10 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$IdentityName = "SHR.CoralTex",
     [string]$Publisher = "CN=8E256462-91A2-4603-AE5E-E2962763C3B0",
     [string]$PublisherDisplayName = "SHRØ",
     [string]$DisplayName = "Coral TeX",
-    [string]$Version = "1.0.1.0",
+    [string]$Version = "1.2.0.0",
     [string]$Architecture = "x64",
     [switch]$SkipBuild,
     [switch]$SkipFrontendBuild

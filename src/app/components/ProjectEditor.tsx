@@ -48,6 +48,8 @@ import {
   Archive,
   Replace,
   GitBranch,
+  Settings,
+  FileText,
 } from "lucide-react";
 import {
   paraphraseText,
@@ -108,6 +110,7 @@ import {
   gitPush,
   gitPull,
 } from "@/lib/git";
+import { generateDocxFromLatex } from "@/lib/docxExport";
 
 interface Project {
   id: string;
@@ -1702,7 +1705,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   };
 
   const [downloadPopup, setDownloadPopup] = useState<{
-    type: "PDF" | "ZIP";
+    type: "PDF" | "ZIP" | "DOCX";
     fileName: string;
     details: string;
   } | null>(null);
@@ -1772,7 +1775,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     }
   };
 
-  const showDownloadSuccess = (type: "PDF" | "ZIP", fileName: string, details: string) => {
+  const showDownloadSuccess = (type: "PDF" | "ZIP" | "DOCX", fileName: string, details: string) => {
     setDownloadPopup({ type, fileName, details });
     if (downloadTimerRef.current) {
       clearTimeout(downloadTimerRef.current);
@@ -1828,6 +1831,43 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       "ZIP",
       zipName,
       `Exported ${files.length} project ${files.length === 1 ? "file" : "files"}.`
+    );
+  };
+
+  // Export document as Word (.docx)
+  const handleExportDocx = async () => {
+    const syncedFiles = files.map((f) =>
+      f.name === activeFileName ? { ...f, content: latexCode } : f
+    );
+    const rootTex =
+      findRootTexDocument(syncedFiles, activeFileName) ||
+      syncedFiles.find((f) => f.name.toLowerCase().endsWith(".tex")) ||
+      syncedFiles[0];
+
+    if (!rootTex) {
+      alert("No LaTeX document found to export.");
+      return;
+    }
+
+    const blob = await generateDocxFromLatex(
+      rootTex.content,
+      syncedFiles,
+      project.title || "coral-document"
+    );
+    const url = URL.createObjectURL(blob);
+    const safeTitle = (project.title || "coral-document").replace(/[<>:"/\\|?*]+/g, "_");
+    const docxName = `${safeTitle}.docx`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = docxName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showDownloadSuccess(
+      "DOCX",
+      docxName,
+      `Exported ${rootTex.name} to Word (.docx).`
     );
   };
 
@@ -2890,6 +2930,27 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                 )}
+                {activeTab === "git" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => refreshGitState(false)}
+                      disabled={isGitBusy}
+                      title="Refresh Git Status"
+                      className="transition-colors cursor-pointer p-1 rounded hover:bg-white/10 hover:text-white disabled:opacity-40"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isGitBusy ? "animate-spin" : ""}`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowGitSettingsModal(true)}
+                      title="Git & GitHub Settings"
+                      className="transition-colors cursor-pointer p-1 rounded hover:bg-white/10 hover:text-white"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -3202,7 +3263,6 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   isBusy={isGitBusy}
                   error={gitError}
                   notice={gitNotice}
-                  onRefresh={() => refreshGitState(false)}
                   onInitRepo={handleGitInit}
                   onStageFiles={handleGitStage}
                   onUnstageFiles={handleGitUnstage}
@@ -3620,6 +3680,16 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 <span>Err{errorLine ? ` L${errorLine}` : ""}</span>
               </button>
             )}
+
+            {/* Export DOCX */}
+            <button
+              onClick={handleExportDocx}
+              className="px-2 py-0.5 rounded-full bg-[#1c1c1c] hover:bg-[#252525] border border-white/10 text-zinc-400 hover:text-white text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+              title="Export document as Word (.docx)"
+            >
+              <FileText className="w-3 h-3" />
+              <span>DOCX</span>
+            </button>
 
             {/* Export ZIP */}
             <button
@@ -4274,6 +4344,13 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               className="hover:text-white transition-colors cursor-pointer p-1"
             >
               <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={handleExportDocx}
+              title="Export as Word (.docx)"
+              className="hover:text-white transition-colors cursor-pointer p-1"
+            >
+              <FileText className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={handleExportZip}
@@ -5139,7 +5216,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-semibold leading-tight">
-              {downloadPopup.type === "PDF" ? "PDF Downloaded" : "ZIP Exported"}
+              {downloadPopup.type === "PDF"
+                ? "PDF Downloaded"
+                : downloadPopup.type === "DOCX"
+                  ? "DOCX Exported"
+                  : "ZIP Exported"}
             </div>
             <div
               className="text-[12px] font-medium truncate"

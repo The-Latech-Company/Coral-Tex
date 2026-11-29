@@ -46,6 +46,7 @@ import {
   Code2,
   RefreshCw,
   Archive,
+  Replace,
 } from "lucide-react";
 import {
   paraphraseText,
@@ -608,6 +609,13 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const [isResizingPdf, setIsResizingPdf] = useState(false);
 
+  // ── Mini search / replace bar in editor top ribbon ──
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [replaceTerm, setReplaceTerm] = useState("");
+  const [showReplaceRow, setShowReplaceRow] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   // Outline height percentage from bottom (default 30%)
   const sidebarRef = useRef<HTMLElement>(null);
   const [outlinePercent, setOutlinePercent] = useState<number>(() => {
@@ -868,7 +876,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     endLineNumber: number;
     endColumn: number;
   } | null>(null);
-  const openParaphraserRef = useRef<() => void>(() => {});
+  const openParaphraserRef = useRef<() => void>(() => { });
 
   useEffect(() => {
     if (!isParaphraserOpen || !paraphraseInput.trim()) return;
@@ -2004,11 +2012,11 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       selection && !selection.isEmpty()
         ? selection
         : {
-            startLineNumber: pos.lineNumber,
-            startColumn: pos.column,
-            endLineNumber: pos.lineNumber,
-            endColumn: pos.column,
-          };
+          startLineNumber: pos.lineNumber,
+          startColumn: pos.column,
+          endLineNumber: pos.lineNumber,
+          endColumn: pos.column,
+        };
 
     editorRef.current.executeEdits("toolbar", [
       {
@@ -2159,7 +2167,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       },
     });
 
-    // Warm Ivory Light theme "coral-light" (tinted with #f9f3e2)
+    // Soft Sage-Alabaster Light theme "coral-light"
     monaco.editor.defineTheme("coral-light", {
       base: "vs",
       inherit: true,
@@ -2168,20 +2176,20 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         { token: "tag.latex", foreground: "166534" },
         { token: "string.latex", foreground: "92400e" },
         { token: "delimiter.bracket.latex", foreground: "b45309" },
-        { token: "comment.latex", foreground: "878070", fontStyle: "italic" },
+        { token: "comment.latex", foreground: "7d8277", fontStyle: "italic" },
         { token: "string.math.latex", foreground: "0369a1" },
       ],
       colors: {
-        "editor.background": "#f0efeb",
-        "editor.foreground": "#18181b",
-        "editorLineNumber.foreground": "#71717a",
-        "editorLineNumber.activeForeground": "#18181b",
-        "editorCursor.foreground": "#18181b",
-        "editor.lineHighlightBackground": "#18181b0a",
-        "editor.selectionBackground": "#0284c724",
-        "editorIndentGuide.background1": "#dcdbd5",
-        "editorIndentGuide.activeBackground1": "#a1a1aa",
-        "editorGutter.background": "#f0efeb",
+        "editor.background": "#fafbf8",
+        "editor.foreground": "#1c1e1b",
+        "editorLineNumber.foreground": "#71756c",
+        "editorLineNumber.activeForeground": "#1c1e1b",
+        "editorCursor.foreground": "#1c1e1b",
+        "editor.lineHighlightBackground": "#1c1e1b08",
+        "editor.selectionBackground": "#0284c720",
+        "editorIndentGuide.background1": "#e2e4de",
+        "editorIndentGuide.activeBackground1": "#b2b6ad",
+        "editorGutter.background": "#fafbf8",
       },
     });
   };
@@ -2293,6 +2301,62 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     : "source";
   const showFileViewer = Boolean(activeFile && activeViewMode === "preview");
 
+  // ── Word count (strips LaTeX commands and counts words in content) ──
+  const wordCount = (() => {
+    const text = latexCode
+      .replace(/\\[a-zA-Z]+\*?(\[[^\]]*\])?(\{[^{}]*\})?/g, " ") // strip commands
+      .replace(/%.*$/gm, "")                                        // strip comments
+      .replace(/[{}$\\]/g, " ");                                    // strip braces/math
+    return text.split(/\s+/).filter((w) => w.length > 0).length;
+  })();
+
+  // ── Truncate active file name to 22 chars with middle ellipsis ──
+  const truncatedFileName = (() => {
+    const name = activeFileName;
+    if (name.length <= 22) return name;
+    return name.slice(0, 11) + "…" + name.slice(name.length - 8);
+  })();
+
+  // ── Search/replace helpers using Monaco find widget ──
+  const executeFind = () => {
+    if (!editorRef.current || !searchTerm) return;
+    const model = editorRef.current.getModel();
+    if (!model) return;
+    const matches = model.findMatches(searchTerm, true, false, false, null, true);
+    if (matches.length > 0) {
+      editorRef.current.setSelection(matches[0].range);
+      editorRef.current.revealLineInCenter(matches[0].range.startLineNumber);
+    }
+  };
+
+  const executeReplace = () => {
+    if (!editorRef.current || !searchTerm) return;
+    const model = editorRef.current.getModel();
+    if (!model) return;
+    const selection = editorRef.current.getSelection();
+    if (selection) {
+      const selectedText = model.getValueInRange(selection);
+      if (selectedText === searchTerm) {
+        editorRef.current.executeEdits("replace", [{
+          range: selection,
+          text: replaceTerm,
+        }]);
+      }
+    }
+    executeFind();
+  };
+
+  const executeReplaceAll = () => {
+    if (!editorRef.current || !searchTerm) return;
+    const model = editorRef.current.getModel();
+    if (!model) return;
+    const matches = model.findMatches(searchTerm, true, false, false, null, true);
+    if (matches.length === 0) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const edits = matches.map((m: any) => ({ range: m.range, text: replaceTerm }));
+    editorRef.current.executeEdits("replace-all", edits);
+  };
+
   return (
     <div
       className="flex flex-1 w-full h-full overflow-hidden bg-[#0d0d0d] text-zinc-100 select-none"
@@ -2326,11 +2390,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             type="button"
             onClick={() => handleActivityClick("files")}
             title="Project Files & Outline"
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              sidebarOpen && activeTab === "files"
-                ? "bg-white/[0.12] text-white shadow-sm"
-                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
-            }`}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "files"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
           >
             <Files className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
@@ -2340,11 +2403,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             type="button"
             onClick={() => handleActivityClick("search")}
             title="Search Across Project"
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              sidebarOpen && activeTab === "search"
-                ? "bg-white/[0.12] text-white shadow-sm"
-                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
-            }`}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "search"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
           >
             <Search className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
@@ -2354,11 +2416,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             type="button"
             onClick={() => handleActivityClick("history")}
             title="Compile History & Snapshots"
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              sidebarOpen && activeTab === "history"
-                ? "bg-white/[0.12] text-white shadow-sm"
-                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
-            }`}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "history"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
           >
             <History className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
@@ -2368,18 +2429,16 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             type="button"
             onClick={() => handleActivityClick("notifications")}
             title={`Diagnostics (${parsedDiagnostics.length})`}
-            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              sidebarOpen && activeTab === "notifications"
-                ? "bg-white/[0.12] text-white shadow-sm"
-                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
-            }`}
+            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "notifications"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
           >
             <Bell className="w-3.5 h-3.5" strokeWidth={1.75} />
             {(compileStatus === "error" || parsedDiagnostics.length > 0) && (
               <span
-                className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${
-                  compileStatus === "error" ? "bg-rose-500" : "bg-amber-400"
-                }`}
+                className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${compileStatus === "error" ? "bg-rose-500" : "bg-amber-400"
+                  }`}
               />
             )}
           </button>
@@ -2389,11 +2448,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             type="button"
             onClick={() => handleActivityClick("debug")}
             title="Compiler Logs & Debug"
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              sidebarOpen && activeTab === "debug"
-                ? "bg-white/[0.12] text-white shadow-sm"
-                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
-            }`}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "debug"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
           >
             <Bug className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
@@ -2405,11 +2463,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             type="button"
             onClick={() => handleActivityClick("chats")}
             title={`Coral AI Chats${chatMessages.length > 0 ? ` (${chatMessages.length})` : ""}`}
-            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              sidebarOpen && activeTab === "chats"
-                ? "bg-white/[0.12] text-white shadow-sm"
-                : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
-            }`}
+            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${sidebarOpen && activeTab === "chats"
+              ? "bg-white/[0.12] text-white shadow-sm"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]"
+              }`}
           >
             <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />
             {chatMessages.length > 0 && !(sidebarOpen && activeTab === "chats") && (
@@ -2433,10 +2490,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           <aside
             ref={sidebarRef}
             style={{ width: `${sidebarWidth}px` }}
-            className="flex flex-col h-full p-3 bg-[#0d0d0d] coral-dark-sidebar shrink-0 border-r border-white/[0.08] overflow-hidden select-none"
+            className="flex flex-col h-full p-2 bg-[#0d0d0d] coral-dark-sidebar shrink-0 border-r border-white/[0.08] overflow-hidden select-none"
           >
             {/* Panel Header */}
-            <div className="flex items-center justify-between px-1 pb-2.5 mb-1.5 border-b border-white/5 shrink-0">
+            <div className="flex items-center justify-between px-1 pb-2 mb-1 border-b border-white/5 shrink-0">
               <span className="text-[11px] font-semibold tracking-wider uppercase text-zinc-300">
                 {activeTab === "files" && "Files"}
                 {activeTab === "chats" && `Coral AI${chatMessages.length > 0 ? ` (${chatMessages.length})` : ""}`}
@@ -2452,9 +2509,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     <button
                       onClick={() => setIsSearchingFiles(!isSearchingFiles)}
                       title="Filter files"
-                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${
-                        isSearchingFiles ? "text-white bg-white/10" : "hover:text-white"
-                      }`}
+                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${isSearchingFiles ? "text-white bg-white/10" : "hover:text-white"
+                        }`}
                     >
                       <Search className="w-3.5 h-3.5" />
                     </button>
@@ -2465,9 +2521,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                         setIsCreatingFile(true);
                       }}
                       title="New File"
-                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${
-                        isCreatingFile ? "text-white bg-white/10" : "hover:text-white"
-                      }`}
+                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${isCreatingFile ? "text-white bg-white/10" : "hover:text-white"
+                        }`}
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -2478,9 +2533,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                         setIsCreatingFolder(true);
                       }}
                       title="New Folder"
-                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${
-                        isCreatingFolder ? "text-white bg-white/10" : "hover:text-white"
-                      }`}
+                      className={`transition-colors cursor-pointer p-1 rounded hover:bg-white/10 ${isCreatingFolder ? "text-white bg-white/10" : "hover:text-white"
+                        }`}
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
                     </button>
@@ -2675,11 +2729,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                       return (
                         <div
                           key={msg.id}
-                          className={`p-2.5 rounded-xl border text-xs leading-relaxed transition-all ${
-                            isUser
-                              ? "bg-[#161616] border-white/10 text-zinc-200"
-                              : "bg-[#111111] border-white/5 text-zinc-300"
-                          }`}
+                          className={`p-2.5 rounded-xl border text-xs leading-relaxed transition-all ${isUser
+                            ? "bg-[#161616] border-white/10 text-zinc-200"
+                            : "bg-[#111111] border-white/5 text-zinc-300"
+                            }`}
                         >
                           <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-1.5 font-mono">
                             <span className={isUser ? "text-zinc-400 font-medium" : "text-emerald-400 font-medium flex items-center gap-1"}>
@@ -2688,7 +2741,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                             <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                           </div>
                           <p className="whitespace-pre-wrap select-text text-[11.5px]">{msg.content.slice(0, 160)}{msg.content.length > 160 ? "..." : ""}</p>
-                          
+
                           {msg.snippet && (
                             <div className="mt-2 p-1.5 rounded-md bg-[#080808] border border-white/10 font-mono text-[10.5px] text-emerald-300/90 overflow-hidden text-ellipsis whitespace-nowrap">
                               <code>{msg.snippet.slice(0, 80)}...</code>
@@ -2857,11 +2910,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                             editorRef.current.focus();
                           }
                         }}
-                        className={`w-full text-left p-2 rounded-lg border text-[11px] leading-snug transition-colors cursor-pointer ${
-                          diag.level === "error"
-                            ? "bg-rose-950/30 border-rose-500/20 text-rose-200 hover:bg-rose-950/50"
-                            : "bg-amber-950/20 border-amber-500/15 text-amber-200/90 hover:bg-amber-950/35"
-                        }`}
+                        className={`w-full text-left p-2 rounded-lg border text-[11px] leading-snug transition-colors cursor-pointer ${diag.level === "error"
+                          ? "bg-rose-950/30 border-rose-500/20 text-rose-200 hover:bg-rose-950/50"
+                          : "bg-amber-950/20 border-amber-500/15 text-amber-200/90 hover:bg-amber-950/35"
+                          }`}
                       >
                         <div className="flex items-center justify-between text-[10px] font-mono mb-0.5 opacity-80">
                           <span className="uppercase">{diag.level}</span>
@@ -2883,8 +2935,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                           compileStatus === "error"
                             ? "text-rose-400"
                             : compileStatus === "success"
-                            ? "text-emerald-400"
-                            : "text-zinc-300"
+                              ? "text-emerald-400"
+                              : "text-zinc-300"
                         }
                       >
                         {compileStatus}
@@ -2916,228 +2968,217 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             {activeTab === "files" && (
               <>
                 {isOutlineOpen && (
-              <div
-                onMouseDown={startResizingFiles}
-                onDoubleClick={() => {
-                  setOutlinePercent(30);
-                  localStorage.setItem("coral_outline_percent", "30");
-                }}
-                className={`h-2.5 -my-0.5 cursor-row-resize hover:bg-white/10 active:bg-white/20 transition-colors z-10 shrink-0 relative flex items-center justify-center group ${
-                  isResizingFiles ? "bg-white/20" : "bg-transparent"
-                }`}
-                title="Drag to resize Files & Outline (double-click to reset to 30%)"
-              >
-                <div className="w-10 h-0.5 rounded-full bg-white/15 group-hover:bg-white/40 transition-colors" />
-              </div>
-            )}
-
-            {/* ── Modern Premium Outline Accordion (Internally Scrollable, 30% from bottom) ── */}
-            <div
-              style={isOutlineOpen ? { height: `${outlinePercent}%` } : undefined}
-              className={`border-t border-white/5 flex flex-col min-h-0 shrink-0 ${
-                isOutlineOpen ? "overflow-hidden pt-2" : "pt-2"
-              }`}
-            >
-              {/* Header */}
-              <div className="shrink-0 flex items-center justify-between text-xs text-zinc-300 font-medium px-1 py-1 select-none">
-                <button
-                  type="button"
-                  onClick={() => setIsOutlineOpen(!isOutlineOpen)}
-                  className="flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors cursor-pointer text-left min-w-0"
-                >
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-200 ${
-                      isOutlineOpen ? "" : "-rotate-90"
-                    }`}
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <ListTree className="w-3.5 h-3.5 text-zinc-400" />
-                    <span className="text-[11px] font-semibold tracking-wider uppercase text-zinc-300">
-                      Outline
-                    </span>
+                  <div
+                    onMouseDown={startResizingFiles}
+                    onDoubleClick={() => {
+                      setOutlinePercent(30);
+                      localStorage.setItem("coral_outline_percent", "30");
+                    }}
+                    className={`h-2.5 -my-0.5 cursor-row-resize hover:bg-white/10 active:bg-white/20 transition-colors z-10 shrink-0 relative flex items-center justify-center group ${isResizingFiles ? "bg-white/20" : "bg-transparent"
+                      }`}
+                    title="Drag to resize Files & Outline (double-click to reset to 30%)"
+                  >
+                    <div className="w-10 h-0.5 rounded-full bg-white/15 group-hover:bg-white/40 transition-colors" />
                   </div>
-                </button>
+                )}
 
-                <div className="flex items-center gap-1">
-                  {/* Search toggle button */}
-                  {outlineItems.length > 2 && (
+                {/* ── Modern Premium Outline Accordion (Internally Scrollable, 30% from bottom) ── */}
+                <div
+                  style={isOutlineOpen ? { height: `${outlinePercent}%` } : undefined}
+                  className={`border-t border-white/5 flex flex-col min-h-0 shrink-0 ${isOutlineOpen ? "overflow-hidden pt-2" : "pt-2"
+                    }`}
+                >
+                  {/* Header */}
+                  <div className="shrink-0 flex items-center justify-between text-xs text-zinc-300 font-medium px-1 py-1 select-none">
                     <button
                       type="button"
-                      onClick={() => {
-                        setIsSearchingOutline(!isSearchingOutline);
-                        if (isSearchingOutline) setOutlineFilter("");
-                      }}
-                      title="Filter sections"
-                      className={`p-1 rounded hover:bg-white/10 transition-colors cursor-pointer ${
-                        isSearchingOutline || outlineFilter ? "text-white bg-white/10" : "text-zinc-500 hover:text-zinc-300"
-                      }`}
+                      onClick={() => setIsOutlineOpen(!isOutlineOpen)}
+                      className="flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors cursor-pointer text-left min-w-0"
                     >
-                      <Search className="w-3 h-3" />
-                    </button>
-                  )}
-
-                  {outlineItems.length > 0 && (
-                    <span className="text-[10px] font-mono text-zinc-400 bg-[#1e1e1e] border border-white/10 px-1.5 py-0.2 rounded-full">
-                      {outlineItems.length}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Inline Outline Search Bar */}
-              {isOutlineOpen && isSearchingOutline && (
-                <div className="shrink-0 px-1 pt-1 pb-1.5">
-                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#181818] border border-white/10 text-xs">
-                    <Search className="w-3 h-3 text-zinc-500 shrink-0" />
-                    <input
-                      type="text"
-                      autoFocus
-                      placeholder="Filter headings..."
-                      value={outlineFilter}
-                      onChange={(e) => setOutlineFilter(e.target.value)}
-                      className="w-full bg-transparent text-[11px] text-white placeholder:text-zinc-500 outline-none"
-                    />
-                    {outlineFilter && (
-                      <button
-                        type="button"
-                        onClick={() => setOutlineFilter("")}
-                        className="text-zinc-500 hover:text-white cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Outline List / Tree Area - Internally Scrollable */}
-              {isOutlineOpen && (
-                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 relative overscroll-contain touch-pan-y pt-1 space-y-0.5">
-                  {filteredOutlineItems.length > 0 ? (
-                    filteredOutlineItems.map((item, idx) => {
-                      const isPart = item.kind === "part";
-                      const isChapter = item.kind === "chapter";
-                      const isSection = item.kind === "section";
-                      const isSubSection = item.kind === "subsection";
-                      const isSubSubSection =
-                        item.kind === "subsubsection" || item.kind === "paragraph";
-
-                      const isActive = activeOutlineItem?.id === item.id;
-                      const isCurrentFile = item.fileName === activeFileName;
-
-                      // Stepped indentation matching TreeView guides (14px per level)
-                      const indentLevel = isPart ? 0 : isChapter ? 0 : isSection ? 0 : isSubSection ? 1 : 2;
-                      const paddingLeftPx = 8 + indentLevel * 14;
-
-                      return (
-                        <div
-                          key={`outline-${item.id}-${idx}`}
-                          onClick={() => jumpToOutlineItem(item)}
-                          style={{ paddingLeft: `${paddingLeftPx}px` }}
-                          className={`group relative flex items-center justify-between py-1.5 pr-2 rounded-md cursor-pointer select-none transition-all duration-150 ${
-                            isActive
-                              ? "bg-white/[0.07] text-white font-medium before:absolute before:left-0.5 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-full before:bg-white"
-                              : isPart || isChapter
-                              ? "text-zinc-100 font-semibold hover:bg-white/[0.04]"
-                              : isSection
-                              ? "text-zinc-300 font-medium hover:text-white hover:bg-white/[0.04]"
-                              : isSubSection
-                              ? "text-zinc-400 font-normal hover:text-zinc-200 hover:bg-white/[0.04]"
-                              : "text-zinc-500 font-normal hover:text-zinc-300 hover:bg-white/[0.04]"
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-zinc-500 transition-transform duration-200 ${isOutlineOpen ? "" : "-rotate-90"
                           }`}
-                          title={`${item.title} (${item.fileName}: line ${item.lineIndex + 1})`}
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <ListTree className="w-3.5 h-3.5 text-zinc-400" />
+                        <span className="text-[11px] font-semibold tracking-wider uppercase text-zinc-300">
+                          Outline
+                        </span>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      {/* Search toggle button */}
+                      {outlineItems.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsSearchingOutline(!isSearchingOutline);
+                            if (isSearchingOutline) setOutlineFilter("");
+                          }}
+                          title="Filter sections"
+                          className={`p-1 rounded hover:bg-white/10 transition-colors cursor-pointer ${isSearchingOutline || outlineFilter ? "text-white bg-white/10" : "text-zinc-500 hover:text-zinc-300"
+                            }`}
                         >
-                          {/* Indentation guide line for nested levels */}
-                          {indentLevel > 0 && (
-                            <span
-                              aria-hidden
-                              style={{ left: `${paddingLeftPx - 8}px` }}
-                              className={`absolute top-0 bottom-0 w-px transition-colors pointer-events-none ${
-                                isActive ? "bg-white/20" : "bg-white/[0.07] group-hover:bg-white/15"
-                              }`}
-                            />
-                          )}
+                          <Search className="w-3 h-3" />
+                        </button>
+                      )}
 
-                          {/* Left: Minimalist Icon / Node + Heading Title */}
-                          <div className="flex items-center gap-2 truncate min-w-0 pr-1">
-                            {isPart || isChapter ? (
-                              <span className="text-[9.5px] font-mono font-semibold tracking-wider text-zinc-400 uppercase shrink-0">
-                                {isPart ? "Part" : "Chapter"}
-                              </span>
-                            ) : isSection ? (
-                              <Hash
-                                className={`w-3 h-3 shrink-0 transition-colors ${
-                                  isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-300"
-                                }`}
-                              />
-                            ) : isSubSection ? (
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
-                                  isActive
-                                    ? "bg-white shadow-[0_0_6px_rgba(255,255,255,0.6)]"
-                                    : "bg-zinc-600 group-hover:bg-zinc-300"
-                                }`}
-                              />
-                            ) : (
-                              <span
-                                className={`w-1 h-1 rounded-full shrink-0 transition-all ${
-                                  isActive ? "bg-white" : "bg-zinc-700 group-hover:bg-zinc-400"
-                                }`}
-                              />
-                            )}
+                      {outlineItems.length > 0 && (
+                        <span className="text-[10px] font-mono text-zinc-400 bg-[#1e1e1e] border border-white/10 px-1.5 py-0.2 rounded-full">
+                          {outlineItems.length}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-                            <span
-                              className={`truncate leading-snug ${
-                                isPart || isChapter
-                                  ? "text-[12px] font-semibold tracking-tight"
+                  {/* Inline Outline Search Bar */}
+                  {isOutlineOpen && isSearchingOutline && (
+                    <div className="shrink-0 px-1 pt-1 pb-1.5">
+                      <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#181818] border border-white/10 text-xs">
+                        <Search className="w-3 h-3 text-zinc-500 shrink-0" />
+                        <input
+                          type="text"
+                          autoFocus
+                          placeholder="Filter headings..."
+                          value={outlineFilter}
+                          onChange={(e) => setOutlineFilter(e.target.value)}
+                          className="w-full bg-transparent text-[11px] text-white placeholder:text-zinc-500 outline-none"
+                        />
+                        {outlineFilter && (
+                          <button
+                            type="button"
+                            onClick={() => setOutlineFilter("")}
+                            className="text-zinc-500 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Outline List / Tree Area - Internally Scrollable */}
+                  {isOutlineOpen && (
+                    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 relative overscroll-contain touch-pan-y pt-1 space-y-0.5">
+                      {filteredOutlineItems.length > 0 ? (
+                        filteredOutlineItems.map((item, idx) => {
+                          const isPart = item.kind === "part";
+                          const isChapter = item.kind === "chapter";
+                          const isSection = item.kind === "section";
+                          const isSubSection = item.kind === "subsection";
+                          const isSubSubSection =
+                            item.kind === "subsubsection" || item.kind === "paragraph";
+
+                          const isActive = activeOutlineItem?.id === item.id;
+                          const isCurrentFile = item.fileName === activeFileName;
+
+                          // Stepped indentation matching TreeView guides (14px per level)
+                          const indentLevel = isPart ? 0 : isChapter ? 0 : isSection ? 0 : isSubSection ? 1 : 2;
+                          const paddingLeftPx = 8 + indentLevel * 14;
+
+                          return (
+                            <div
+                              key={`outline-${item.id}-${idx}`}
+                              onClick={() => jumpToOutlineItem(item)}
+                              style={{ paddingLeft: `${paddingLeftPx}px` }}
+                              className={`group relative flex items-center justify-between py-1.5 pr-2 rounded-md cursor-pointer select-none transition-all duration-150 ${isActive
+                                ? "bg-white/[0.07] text-white font-medium before:absolute before:left-0.5 before:top-1.5 before:bottom-1.5 before:w-[2.5px] before:rounded-full before:bg-white"
+                                : isPart || isChapter
+                                  ? "text-zinc-100 font-semibold hover:bg-white/[0.04]"
                                   : isSection
-                                  ? "text-[12px] font-medium"
-                                  : isSubSection
-                                  ? "text-[11.5px]"
-                                  : "text-[11px]"
-                              }`}
+                                    ? "text-zinc-300 font-medium hover:text-white hover:bg-white/[0.04]"
+                                    : isSubSection
+                                      ? "text-zinc-400 font-normal hover:text-zinc-200 hover:bg-white/[0.04]"
+                                      : "text-zinc-500 font-normal hover:text-zinc-300 hover:bg-white/[0.04]"
+                                }`}
+                              title={`${item.title} (${item.fileName}: line ${item.lineIndex + 1})`}
                             >
-                              {item.title}
-                            </span>
-                          </div>
+                              {/* Indentation guide line for nested levels */}
+                              {indentLevel > 0 && (
+                                <span
+                                  aria-hidden
+                                  style={{ left: `${paddingLeftPx - 8}px` }}
+                                  className={`absolute top-0 bottom-0 w-px transition-colors pointer-events-none ${isActive ? "bg-white/20" : "bg-white/[0.07] group-hover:bg-white/15"
+                                    }`}
+                                />
+                              )}
 
-                          {/* Right: Multi-file tag + Line Number Badge */}
-                          <div className="flex items-center gap-1.5 shrink-0 ml-auto pl-1">
-                            {!isCurrentFile && (
-                              <span className="text-[9px] font-mono text-zinc-500 bg-white/[0.04] px-1 py-0.2 rounded border border-white/5 truncate max-w-[65px] opacity-70 group-hover:opacity-100 transition-opacity">
-                                {item.fileName.replace(/\.tex$/i, "")}
-                              </span>
-                            )}
+                              {/* Left: Minimalist Icon / Node + Heading Title */}
+                              <div className="flex items-center gap-2 truncate min-w-0 pr-1">
+                                {isPart || isChapter ? (
+                                  <span className="text-[9.5px] font-mono font-semibold tracking-wider text-zinc-400 uppercase shrink-0">
+                                    {isPart ? "Part" : "Chapter"}
+                                  </span>
+                                ) : isSection ? (
+                                  <Hash
+                                    className={`w-3 h-3 shrink-0 transition-colors ${isActive ? "text-white" : "text-zinc-500 group-hover:text-zinc-300"
+                                      }`}
+                                  />
+                                ) : isSubSection ? (
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${isActive
+                                      ? "bg-white shadow-[0_0_6px_rgba(255,255,255,0.6)]"
+                                      : "bg-zinc-600 group-hover:bg-zinc-300"
+                                      }`}
+                                  />
+                                ) : (
+                                  <span
+                                    className={`w-1 h-1 rounded-full shrink-0 transition-all ${isActive ? "bg-white" : "bg-zinc-700 group-hover:bg-zinc-400"
+                                      }`}
+                                  />
+                                )}
 
-                            <span
-                              className={`text-[9.5px] font-mono transition-all duration-150 ${
-                                isActive
-                                  ? "text-zinc-400 font-medium"
-                                  : "text-zinc-600 opacity-0 group-hover:opacity-100"
-                              }`}
-                            >
-                              L{item.lineIndex + 1}
-                            </span>
-                          </div>
+                                <span
+                                  className={`truncate leading-snug ${isPart || isChapter
+                                    ? "text-[12px] font-semibold tracking-tight"
+                                    : isSection
+                                      ? "text-[12px] font-medium"
+                                      : isSubSection
+                                        ? "text-[11.5px]"
+                                        : "text-[11px]"
+                                    }`}
+                                >
+                                  {item.title}
+                                </span>
+                              </div>
+
+                              {/* Right: Multi-file tag + Line Number Badge */}
+                              <div className="flex items-center gap-1.5 shrink-0 ml-auto pl-1">
+                                {!isCurrentFile && (
+                                  <span className="text-[9px] font-mono text-zinc-500 bg-white/[0.04] px-1 py-0.2 rounded border border-white/5 truncate max-w-[65px] opacity-70 group-hover:opacity-100 transition-opacity">
+                                    {item.fileName.replace(/\.tex$/i, "")}
+                                  </span>
+                                )}
+
+                                <span
+                                  className={`text-[9.5px] font-mono transition-all duration-150 ${isActive
+                                    ? "text-zinc-400 font-medium"
+                                    : "text-zinc-600 opacity-0 group-hover:opacity-100"
+                                    }`}
+                                >
+                                  L{item.lineIndex + 1}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="py-5 px-3 text-center flex flex-col items-center">
+                          <ListTree className="w-5 h-5 text-zinc-600 mb-1.5 opacity-40" />
+                          <p className="text-[11.5px] text-zinc-400 font-medium">
+                            {outlineFilter ? "No matching sections" : "No sections detected"}
+                          </p>
+                          <p className="text-[10px] text-zinc-600 mt-0.5">
+                            {outlineFilter
+                              ? "Try a different search term"
+                              : "Use \\section{...} to build an outline"}
+                          </p>
                         </div>
-                      );
-                    })
-                  ) : (
-                    <div className="py-5 px-3 text-center flex flex-col items-center">
-                      <ListTree className="w-5 h-5 text-zinc-600 mb-1.5 opacity-40" />
-                      <p className="text-[11.5px] text-zinc-400 font-medium">
-                        {outlineFilter ? "No matching sections" : "No sections detected"}
-                      </p>
-                      <p className="text-[10px] text-zinc-600 mt-0.5">
-                        {outlineFilter
-                          ? "Try a different search term"
-                          : "Use \\section{...} to build an outline"}
-                      </p>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
-            </div>
               </>
             )}
           </aside>
@@ -3146,9 +3187,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           <div
             onMouseDown={startResizingSidebar}
             onDoubleClick={resetSidebarWidth}
-            className={`w-1.5 -ml-1 cursor-col-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 shrink-0 relative ${
-              isResizingSidebar ? "bg-white/30" : "bg-transparent"
-            }`}
+            className={`w-1.5 -ml-1 cursor-col-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 shrink-0 relative ${isResizingSidebar ? "bg-white/30" : "bg-transparent"
+              }`}
             title="Drag to resize sidebar (double-click to reset)"
           >
             <div className="absolute inset-y-0 -left-1 -right-1" />
@@ -3158,38 +3198,43 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
       {/* ── 2. Center Pane: VS Code-Grade Editor + AI Assistant ── */}
       <section
-        style={{ backgroundColor: isLightTheme ? "#e3e2dd" : "#0c0c0e" }}
+        style={{ backgroundColor: isLightTheme ? "#fafbf8" : "#0c0c0e" }}
         className="flex-1 flex flex-col bg-[#0c0c0e] border-r border-white/[0.08] overflow-hidden min-w-[280px]"
       >
         {/* Editor Top Bar */}
-        <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#0e0e0e]">
-          {/* Active File Tab */}
-          <div className="flex items-center gap-2 min-w-0 flex-1 mr-3">
+        <div className="shrink-0 bg-[#0e0e0e] border-b border-white/5">
+          {/* Main ribbon row */}
+          <div className="h-9 px-3 flex items-center gap-2">
+            {/* Sidebar-closed back/open buttons */}
             {!sidebarOpen && (
-              <div className="flex items-center gap-1 mr-1 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={onBack}
                   title="Back to Projects"
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  className="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => setSidebarOpen(true)}
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  className="w-6 h-6 rounded flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                   title="Open Sidebar"
                 >
-                  <SidebarToggleIcon className="w-4 h-4" />
+                  <SidebarToggleIcon className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}
+
+            {/* File tab — truncated */}
             <div
-              className="flex items-center gap-2 px-3 py-1 rounded-md bg-[#202020] border border-white/5 text-xs text-zinc-200 min-w-0 max-w-[180px] sm:max-w-[240px] md:max-w-[300px]"
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#1c1c1c] border border-white/5 text-[11.5px] text-zinc-300 shrink-0 max-w-[160px]"
               title={activeFileName}
             >
-              <FileCode className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              <span className="truncate">{activeFileName}</span>
+              <FileCode className="w-3 h-3 text-zinc-500 shrink-0" />
+              <span className="truncate">{truncatedFileName}</span>
             </div>
+
+            {/* Source/Preview toggle */}
             {activeSupportsBoth && activeFile && (
               <button
                 type="button"
@@ -3199,53 +3244,171 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     [activeFile.name]: activeViewMode === "preview" ? "source" : "preview",
                   }))
                 }
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#1c1c1c] hover:bg-[#252525] border border-white/10 text-[11px] text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
                 title={activeViewMode === "preview" ? "Switch to Source Editor" : "Switch to Visual Preview"}
               >
                 {activeViewMode === "preview" ? (
-                  <>
-                    <Code2 className="w-3 h-3" />
-                    <span>Source</span>
-                  </>
+                  <><Code2 className="w-3 h-3" /><span>Source</span></>
                 ) : (
-                  <>
-                    <Eye className="w-3 h-3" />
-                    <span>Preview</span>
-                  </>
+                  <><Eye className="w-3 h-3" /><span>Preview</span></>
                 )}
               </button>
             )}
-          </div>
 
-          {/* Right Tools & Error Controls */}
-          <div className="flex items-center gap-2 shrink-0">
+            {/* Spacer */}
+            <div className="flex-1" />
+
+            {/* Word count chip */}
+            {!showFileViewer && (
+              <span className="text-[11px] text-zinc-500 tabular-nums shrink-0 select-none">
+                {wordCount.toLocaleString()} w
+              </span>
+            )}
+
+            {/* Search toggle */}
+            {!showFileViewer && (
+              <button
+                onClick={() => {
+                  setShowSearchBar((v) => !v);
+                  setTimeout(() => searchInputRef.current?.focus(), 60);
+                }}
+                className={`w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                  showSearchBar ? "bg-white/10 text-white" : "text-zinc-400 hover:text-white hover:bg-white/10"
+                }`}
+                title="Find / Replace (toggle)"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {/* Error pill */}
             {compileStatus === "error" && (
               <button
                 onClick={() => setShowLogDrawer(!showLogDrawer)}
-                className="px-3 py-1 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-200 text-xs flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                className="px-2 py-0.5 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-200 text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
                 title="View compiler log"
               >
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                <span>Error {errorLine ? `(line ${errorLine})` : ""}</span>
+                <AlertTriangle className="w-3 h-3 text-rose-400 shrink-0" />
+                <span>Err{errorLine ? ` L${errorLine}` : ""}</span>
               </button>
             )}
+
+            {/* Export ZIP */}
             <button
               onClick={handleExportZip}
-              className="px-3 py-1 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-300 hover:text-white text-xs font-normal flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+              className="px-2 py-0.5 rounded-full bg-[#1c1c1c] hover:bg-[#252525] border border-white/10 text-zinc-400 hover:text-white text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
               title="Export project files as ZIP"
             >
-              <Archive className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Export ZIP</span>
+              <Archive className="w-3 h-3" />
+              <span>ZIP</span>
             </button>
+
+            {/* Tools */}
             <button
               onClick={() => setShowToolsModal(!showToolsModal)}
-              className="px-3 py-1 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-300 hover:text-white text-xs font-normal flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+              className="px-2 py-0.5 rounded-full bg-[#1c1c1c] hover:bg-[#252525] border border-white/10 text-zinc-400 hover:text-white text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
               title="Compiler Settings & Tools"
             >
+              <Grid className="w-3 h-3" />
               <span>Tools</span>
-              <Grid className="w-3.5 h-3.5 text-zinc-400" />
             </button>
           </div>
+
+          {/* Search & Replace sub-row */}
+          {showSearchBar && !showFileViewer && (
+            <div
+              className="flex items-center gap-1.5 px-3 pb-2"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") { setShowSearchBar(false); setShowReplaceRow(false); }
+                if (e.key === "Enter") { e.preventDefault(); executeFind(); }
+              }}
+            >
+              {/* Toggle Replace */}
+              <button
+                onClick={() => setShowReplaceRow((v) => !v)}
+                className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  showReplaceRow ? "text-white bg-white/10" : "text-zinc-500 hover:text-white hover:bg-white/10"
+                }`}
+                title="Toggle Replace"
+              >
+                <ChevronRight className={`w-3 h-3 transition-transform ${showReplaceRow ? "rotate-90" : ""}`} />
+              </button>
+
+              <div className="flex flex-col gap-1 flex-1 min-w-0">
+                {/* Find row */}
+                <div className="flex items-center gap-1">
+                  <div
+                    className="flex items-center gap-1 flex-1 h-6 px-2 rounded bg-[#1c1c1c] border border-white/[0.08] focus-within:border-white/20"
+                    style={isLightTheme ? { backgroundColor: "#fafbf8", borderColor: "rgba(28,30,27,0.14)" } : {}}
+                  >
+                    <Search className="w-3 h-3 text-zinc-500 shrink-0" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder="Find…"
+                      className="flex-1 bg-transparent text-[11.5px] text-zinc-200 placeholder:text-zinc-600 outline-none min-w-0"
+                      style={isLightTheme ? { color: "#1c1e1b" } : {}}
+                    />
+                    {searchTerm && (
+                      <button onClick={() => setSearchTerm("")} className="text-zinc-500 hover:text-zinc-300 shrink-0 cursor-pointer">
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    onClick={executeFind}
+                    disabled={!searchTerm}
+                    className="h-6 px-2 rounded bg-[#1c1c1c] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-40 cursor-pointer transition-colors shrink-0"
+                  >
+                    Find
+                  </button>
+                </div>
+
+                {/* Replace row */}
+                {showReplaceRow && (
+                  <div className="flex items-center gap-1">
+                    <div
+                      className="flex items-center gap-1 flex-1 h-6 px-2 rounded bg-[#1c1c1c] border border-white/[0.08] focus-within:border-white/20"
+                      style={isLightTheme ? { backgroundColor: "#fafbf8", borderColor: "rgba(28,30,27,0.14)" } : {}}
+                    >
+                      <input
+                        type="text"
+                        value={replaceTerm}
+                        onChange={(e) => setReplaceTerm(e.target.value)}
+                        placeholder="Replace…"
+                        className="flex-1 bg-transparent text-[11.5px] text-zinc-200 placeholder:text-zinc-600 outline-none min-w-0"
+                        style={isLightTheme ? { color: "#1c1e1b" } : {}}
+                      />
+                    </div>
+                    <button
+                      onClick={executeReplace}
+                      disabled={!searchTerm}
+                      className="h-6 px-2 rounded bg-[#1c1c1c] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-40 cursor-pointer transition-colors shrink-0"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      onClick={executeReplaceAll}
+                      disabled={!searchTerm}
+                      className="h-6 px-2 rounded bg-[#1c1c1c] border border-white/[0.08] text-[11px] text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-40 cursor-pointer transition-colors shrink-0"
+                    >
+                      All
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Close search bar */}
+              <button
+                onClick={() => { setShowSearchBar(false); setShowReplaceRow(false); }}
+                className="w-5 h-5 rounded flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ── LaTeX Formatting Toolbar (only for text/LaTeX editor mode) ── */}
@@ -3269,10 +3432,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               onEditAsText={
                 activeCanEditAsText
                   ? () =>
-                      setSourceOverrideFiles((prev) => ({
-                        ...prev,
-                        [activeFile.name]: "source",
-                      }))
+                    setSourceOverrideFiles((prev) => ({
+                      ...prev,
+                      [activeFile.name]: "source",
+                    }))
                   : undefined
               }
               onInsertLatex={(latex) => {
@@ -3280,42 +3443,42 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               }}
             />
           ) : (
-          <Editor
-            height="100%"
-            language={getMonacoLanguage(activeFileName)}
-            theme={isLightTheme ? "coral-light" : "coral-dark"}
-            value={latexCode}
-            onChange={(val) => updateActiveContent(val || "")}
-            beforeMount={handleEditorWillMount}
-            onMount={handleEditorDidMount}
-            options={{
-              fontSize: editorFontSize,
-              fontFamily:
-                "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
-              fontLigatures: true,
-              lineHeight: 22,
-              minimap: { enabled: true, maxColumn: 80, scale: 1 },
-              lineNumbers: "on",
-              lineNumbersMinChars: 3,
-              glyphMargin: true,
-              folding: true,
-              wordWrap: editorWordWrap,
-              automaticLayout: true,
-              scrollBeyondLastLine: false,
-              cursorBlinking: "smooth",
-              cursorSmoothCaretAnimation: "on",
-              bracketPairColorization: { enabled: true },
-              matchBrackets: "always",
-              renderLineHighlight: "all",
-              suggestOnTriggerCharacters: true,
-              quickSuggestions: { other: "on", comments: "off", strings: "on" },
-              snippetSuggestions: "inline",
-              hover: { enabled: "on", delay: 200 },
-              links: true,
-              tabSize: 2,
-              padding: { top: 12, bottom: 12 },
-            }}
-          />
+            <Editor
+              height="100%"
+              language={getMonacoLanguage(activeFileName)}
+              theme={isLightTheme ? "coral-light" : "coral-dark"}
+              value={latexCode}
+              onChange={(val) => updateActiveContent(val || "")}
+              beforeMount={handleEditorWillMount}
+              onMount={handleEditorDidMount}
+              options={{
+                fontSize: editorFontSize,
+                fontFamily:
+                  "'Cascadia Code', 'Fira Code', Consolas, 'Courier New', monospace",
+                fontLigatures: true,
+                lineHeight: 22,
+                minimap: { enabled: true, maxColumn: 80, scale: 1 },
+                lineNumbers: "on",
+                lineNumbersMinChars: 3,
+                glyphMargin: true,
+                folding: true,
+                wordWrap: editorWordWrap,
+                automaticLayout: true,
+                scrollBeyondLastLine: false,
+                cursorBlinking: "smooth",
+                cursorSmoothCaretAnimation: "on",
+                bracketPairColorization: { enabled: true },
+                matchBrackets: "always",
+                renderLineHighlight: "all",
+                suggestOnTriggerCharacters: true,
+                quickSuggestions: { other: "on", comments: "off", strings: "on" },
+                snippetSuggestions: "inline",
+                hover: { enabled: "on", delay: 200 },
+                links: true,
+                tabSize: 2,
+                padding: { top: 12, bottom: 12 },
+              }}
+            />
           )}
         </div>
 
@@ -3332,9 +3495,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 setLogDrawerHeight(180);
                 localStorage.setItem("coral_log_drawer_height", "180");
               }}
-              className={`h-1.5 -top-1 inset-x-0 absolute cursor-row-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 ${
-                isResizingLogDrawer ? "bg-white/30" : "bg-transparent"
-              }`}
+              className={`h-1.5 -top-1 inset-x-0 absolute cursor-row-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 ${isResizingLogDrawer ? "bg-white/30" : "bg-transparent"
+                }`}
               title="Drag to resize compiler logs (double-click to reset)"
             />
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#171717] text-xs font-mono shrink-0">
@@ -3475,9 +3637,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                               setSnippetBoxHeight(200);
                               localStorage.setItem("coral_snippet_height", "200");
                             }}
-                            className={`h-2.5 cursor-row-resize hover:bg-white/10 active:bg-white/20 transition-colors shrink-0 flex items-center justify-center border-t border-white/5 group ${
-                              isResizingSnippet ? "bg-white/15" : "bg-transparent"
-                            }`}
+                            className={`h-2.5 cursor-row-resize hover:bg-white/10 active:bg-white/20 transition-colors shrink-0 flex items-center justify-center border-t border-white/5 group ${isResizingSnippet ? "bg-white/15" : "bg-transparent"
+                              }`}
                             title="Drag to adjust snippet box height (double-click to reset)"
                           >
                             <div className="w-10 h-0.5 rounded-full bg-white/15 group-hover:bg-white/40 transition-colors" />
@@ -3524,10 +3685,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
         {/* Bottom Floating Prompt / Ask Anything Bar */}
         <div
-          className="p-3"
+          className="px-2.5 py-2"
           style={{
             background: isLightTheme
-              ? "linear-gradient(to top, #e3e2dd 55%, rgba(227, 226, 221, 0))"
+              ? "linear-gradient(to top, #f2f3ef 55%, rgba(242, 243, 239, 0))"
               : "linear-gradient(to top, #0e0e0e 55%, rgba(14, 14, 14, 0))",
           }}
         >
@@ -3568,16 +3729,15 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 style={
                   !isAiGenerating
                     ? {
-                        backgroundColor: isLightTheme ? "#18181b" : "#ffffff",
-                        color: isLightTheme ? "#fafaf8" : "#000000",
-                      }
+                      backgroundColor: isLightTheme ? "#18181b" : "#ffffff",
+                      color: isLightTheme ? "#fafaf8" : "#000000",
+                    }
                     : undefined
                 }
-                className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shadow-sm ${
-                  isAiGenerating
-                    ? "bg-[#181818] border border-white/10 text-white cursor-wait"
-                    : "hover:opacity-90"
-                }`}
+                className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shadow-sm ${isAiGenerating
+                  ? "bg-[#181818] border border-white/10 text-white cursor-wait"
+                  : "hover:opacity-90"
+                  }`}
               >
                 {isAiGenerating ? (
                   <PixelLoader size={3} />
@@ -3594,9 +3754,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       <div
         onMouseDown={startResizingPdf}
         onDoubleClick={resetPdfWidth}
-        className={`w-1.5 -ml-1 cursor-col-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 shrink-0 relative ${
-          isResizingPdf ? "bg-white/30" : "bg-transparent"
-        }`}
+        className={`w-1.5 -ml-1 cursor-col-resize hover:bg-white/20 active:bg-white/40 transition-colors z-20 shrink-0 relative ${isResizingPdf ? "bg-white/30" : "bg-transparent"
+          }`}
         title="Drag to resize PDF preview (double-click to reset)"
       >
         <div className="absolute inset-y-0 -left-1 -right-1" />
@@ -3606,14 +3765,14 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       <section
         style={{
           width: `${pdfWidth}px`,
-          backgroundColor: isLightTheme ? "#e8e7e2" : "#161619",
+          backgroundColor: isLightTheme ? "#f4f5f1" : "#161619",
         }}
         className="flex flex-col bg-[#161619] overflow-hidden shrink-0 min-w-[260px]"
       >
         {/* Preview Header */}
         <div
-          style={{ backgroundColor: isLightTheme ? "#e8e7e2" : "#17171b" }}
-          className="h-11 px-4 flex items-center justify-between border-b border-white/[0.08] shrink-0 bg-[#17171b]"
+          style={{ backgroundColor: isLightTheme ? "#f4f5f1" : "#17171b" }}
+          className="h-9 px-3 flex items-center justify-between border-b border-white/[0.08] shrink-0 bg-[#17171b]"
         >
           {/* Split Recompile Button + Dropdown */}
           <div ref={recompileMenuRef} className="relative">
@@ -3637,8 +3796,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   {isCompiling
                     ? "Compiling..."
                     : compileStatus === "error"
-                    ? "Error"
-                    : "Recompile"}
+                      ? "Error"
+                      : "Recompile"}
                 </span>
               </button>
               <div className="w-px h-4 bg-white/10 shrink-0" />
@@ -3646,9 +3805,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 type="button"
                 onClick={() => setShowRecompileMenu((prev) => !prev)}
                 style={{ paddingLeft: "9px", paddingRight: "11px", paddingTop: "5px", paddingBottom: "5px" }}
-                className={`hover:bg-[#282828] text-zinc-400 hover:text-white transition-colors cursor-pointer flex items-center justify-center ${
-                  showRecompileMenu ? "bg-[#282828] text-white" : ""
-                }`}
+                className={`hover:bg-[#282828] text-zinc-400 hover:text-white transition-colors cursor-pointer flex items-center justify-center ${showRecompileMenu ? "bg-[#282828] text-white" : ""
+                  }`}
                 title="Compiler options"
               >
                 <ChevronDown className="w-3.5 h-3.5" />
@@ -3679,11 +3837,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     <span className="font-medium">Auto compile</span>
                   </div>
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
-                      autoCompile
-                        ? "bg-emerald-500/15 text-emerald-400"
-                        : "bg-white/5 text-zinc-500"
-                    }`}
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${autoCompile
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : "bg-white/5 text-zinc-500"
+                      }`}
                   >
                     {autoCompile ? "On" : "Off"}
                   </span>
@@ -3810,7 +3967,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         {/* PDF Document Canvas View */}
         <div
           style={{
-            backgroundColor: isLightTheme ? "#dcdad3" : "#151518",
+            backgroundColor: isLightTheme ? "#eaede6" : "#151518",
           }}
           className="flex-1 overflow-auto p-4 flex items-center justify-center coral-pdf-canvas relative select-text"
         >
@@ -3923,9 +4080,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                 title="Recompile (Ctrl+S)"
               >
                 <RotateCw
-                  className={`w-3.5 h-3.5 ${
-                    isCompiling ? "animate-spin text-white" : ""
-                  }`}
+                  className={`w-3.5 h-3.5 ${isCompiling ? "animate-spin text-white" : ""
+                    }`}
                 />
               </button>
               <button
@@ -4024,9 +4180,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               <button
                 type="button"
                 onClick={() => {
-            setFileToDelete(null);
-            setDeleteIsFolder(false);
-          }}
+                  setFileToDelete(null);
+                  setDeleteIsFolder(false);
+                }}
                 style={{
                   padding: "8px 20px",
                   borderRadius: "9999px",
@@ -4076,8 +4232,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             style={{
               width: "430px",
               maxWidth: "92vw",
-              backgroundColor: isLightTheme ? "#eeeeea" : "#181818",
-              border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.1)",
+              backgroundColor: isLightTheme ? "#fafbf8" : "#181818",
+              border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.1)",
               borderRadius: "26px",
               padding: "26px",
               boxShadow: isLightTheme ? "0 20px 50px -12px rgba(0, 0, 0, 0.18)" : "0 25px 60px -15px rgba(0, 0, 0, 0.85)",
@@ -4177,8 +4333,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   display: "grid",
                   gridTemplateColumns: "repeat(3, 1fr)",
                   gap: "10px",
-                  backgroundColor: isLightTheme ? "#e3e2dd" : "#121212",
-                  border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
+                  backgroundColor: isLightTheme ? "#f2f3ef" : "#121212",
+                  border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.09)" : "1px solid rgba(255, 255, 255, 0.08)",
                   borderRadius: "16px",
                   padding: "14px 16px",
                   textAlign: "center",
@@ -4341,9 +4497,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               maxWidth: "calc(100vw - 32px)",
               maxHeight: "calc(100vh - 32px)",
               borderRadius: "20px",
-              backgroundColor: isLightTheme ? "#eeeeea" : "#181818",
-              border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.14)" : "1px solid rgba(255, 255, 255, 0.1)",
-              color: isLightTheme ? "#18181b" : "#f4f4f5",
+              backgroundColor: isLightTheme ? "#fafbf8" : "#181818",
+              border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.1)",
+              color: isLightTheme ? "#1c1e1b" : "#f4f4f5",
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -4363,8 +4519,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     width: "34px",
                     height: "34px",
                     borderRadius: "10px",
-                    backgroundColor: isLightTheme ? "#e4e3de" : "#242424",
-                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
+                    backgroundColor: isLightTheme ? "#eaede6" : "#242424",
+                    border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.09)" : "1px solid rgba(255, 255, 255, 0.08)",
                   }}
                 >
                   <RefreshCw className="w-4 h-4" />
@@ -4406,8 +4562,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               style={{
                 padding: "12px 24px",
                 gap: "12px",
-                backgroundColor: isLightTheme ? "#e6e5e0" : "#141414",
-                borderBottom: isLightTheme ? "1px solid rgba(24, 24, 27, 0.08)" : "1px solid rgba(255, 255, 255, 0.06)",
+                backgroundColor: isLightTheme ? "#f2f3ef" : "#141414",
+                borderBottom: isLightTheme ? "1px solid rgba(28, 30, 27, 0.08)" : "1px solid rgba(255, 255, 255, 0.06)",
               }}
             >
               <div
@@ -4468,9 +4624,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   padding: "6px 13px",
                   borderRadius: "8px",
                   gap: "6px",
-                  backgroundColor: isLightTheme ? "#f5f4f0" : "#222222",
-                  border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.14)" : "1px solid rgba(255, 255, 255, 0.12)",
-                  color: isLightTheme ? "#18181b" : "#e4e4e7",
+                  backgroundColor: isLightTheme ? "#ffffff" : "#222222",
+                  border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.12)",
+                  color: isLightTheme ? "#1c1e1b" : "#e4e4e7",
                 }}
                 title="Cycle rule variants for alternative phrasing"
               >
@@ -4505,9 +4661,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   style={{
                     padding: "12px 14px",
                     borderRadius: "12px",
-                    backgroundColor: isLightTheme ? "#f7f6f2" : "#0e0e0e",
-                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.08)",
-                    color: isLightTheme ? "#18181b" : "#e4e4e7",
+                    backgroundColor: isLightTheme ? "#ffffff" : "#0e0e0e",
+                    border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
+                    color: isLightTheme ? "#1c1e1b" : "#e4e4e7",
                   }}
                 />
               </div>
@@ -4530,9 +4686,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   style={{
                     padding: "12px 14px",
                     borderRadius: "12px",
-                    backgroundColor: isLightTheme ? "#f7f6f2" : "#111111",
-                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.1)",
-                    color: isLightTheme ? "#18181b" : "#f4f4f5",
+                    backgroundColor: isLightTheme ? "#ffffff" : "#111111",
+                    border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.1)",
+                    color: isLightTheme ? "#1c1e1b" : "#f4f4f5",
                   }}
                 />
               </div>
@@ -4544,8 +4700,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               style={{
                 padding: "14px 24px",
                 gap: "12px",
-                borderTop: isLightTheme ? "1px solid rgba(24, 24, 27, 0.1)" : "1px solid rgba(255, 255, 255, 0.08)",
-                backgroundColor: isLightTheme ? "#e6e5e0" : "#141414",
+                borderTop: isLightTheme ? "1px solid rgba(28, 30, 27, 0.09)" : "1px solid rgba(255, 255, 255, 0.08)",
+                backgroundColor: isLightTheme ? "#f2f3ef" : "#141414",
               }}
             >
               <div
@@ -4586,9 +4742,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                     padding: "8px 16px",
                     borderRadius: "8px",
                     gap: "6px",
-                    backgroundColor: isLightTheme ? "#f5f4f0" : "#222222",
-                    border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.15)" : "1px solid rgba(255, 255, 255, 0.12)",
-                    color: isLightTheme ? "#18181b" : "#f4f4f5",
+                    backgroundColor: isLightTheme ? "#ffffff" : "#222222",
+                    border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.12)",
+                    color: isLightTheme ? "#1c1e1b" : "#f4f4f5",
                   }}
                 >
                   {paraphraseCopied ? (
@@ -4636,9 +4792,9 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
             padding: "14px 16px",
             gap: "12px",
             borderRadius: "14px",
-            backgroundColor: isLightTheme ? "#eeeeea" : "#181818",
-            border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.14)" : "1px solid rgba(255, 255, 255, 0.12)",
-            color: isLightTheme ? "#18181b" : "#f4f4f5",
+            backgroundColor: isLightTheme ? "#fafbf8" : "#181818",
+            border: isLightTheme ? "1px solid rgba(28, 30, 27, 0.12)" : "1px solid rgba(255, 255, 255, 0.12)",
+            color: isLightTheme ? "#1c1e1b" : "#f4f4f5",
           }}
         >
           <div
@@ -4697,11 +4853,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       {/* Dragging Overlay to prevent iframes/monaco/canvas from stealing mouse events */}
       {(isResizingSidebar || isResizingPdf || isResizingFiles || isResizingLogDrawer || isResizingSnippet) && (
         <div
-          className={`fixed inset-0 z-50 ${
-            isResizingFiles || isResizingLogDrawer || isResizingSnippet
-              ? "cursor-row-resize"
-              : "cursor-col-resize"
-          } select-none pointer-events-auto bg-transparent`}
+          className={`fixed inset-0 z-50 ${isResizingFiles || isResizingLogDrawer || isResizingSnippet
+            ? "cursor-row-resize"
+            : "cursor-col-resize"
+            } select-none pointer-events-auto bg-transparent`}
         />
       )}
     </div>

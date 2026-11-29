@@ -37,13 +37,13 @@ export default function ProjectLoadingScreen({ onDone }: ProjectLoadingScreenPro
     };
   }, [onDone]);
 
-  const inkColor = isLight ? "#18181b" : "#f4f4f5";
+  const inkColor = isLight ? "#1c1e1b" : "#f4f4f5";
 
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col items-center justify-center select-none"
       style={{
-        backgroundColor: isLight ? "#e3e2dd" : "#0d0d0d",
+        backgroundColor: isLight ? "#f2f3ef" : "#0d0d0d",
         opacity: fadingOut ? 0 : 1,
         transition: "opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
         pointerEvents: fadingOut ? "none" : "all",

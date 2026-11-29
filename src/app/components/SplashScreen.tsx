@@ -37,7 +37,7 @@ export default function SplashScreen({ onDone }: SplashScreenProps) {
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        background: isLight ? "#e6e5e0" : "#000",
+        background: isLight ? "#f2f3ef" : "#000",
         opacity: phase === "out" ? 0 : 1,
         transition: phase === "out" ? "opacity 0.65s cubic-bezier(0.4,0,0.2,1)" : "none",
       }}

@@ -95,35 +95,35 @@ body {
   scrollbar-width: none;
 }
 
-/* ── Calm Matte Stone Light Mode (low glare, neutral with subtle warm undertone) ── */
+/* ── Soft Sage-Alabaster Light Mode (airy, warm-sage off-white, zero glare) ── */
 html[data-theme="light"],
 html[data-theme="light"] body {
-  background-color: #e3e2dd;
-  color: #18181b;
+  background-color: #f2f3ef;
+  color: #1c1e1b;
   color-scheme: light;
 }
 
 html[data-theme="light"] * {
-  scrollbar-color: rgba(24, 24, 27, 0.22) transparent;
+  scrollbar-color: rgba(28, 30, 27, 0.18) transparent;
 }
 
 html[data-theme="light"] ::-webkit-scrollbar-thumb,
 html[data-theme="light"] .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(24, 24, 27, 0.2);
+  background: rgba(28, 30, 27, 0.16);
 }
 
 html[data-theme="light"] ::-webkit-scrollbar-thumb:hover,
 html[data-theme="light"] .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(24, 24, 27, 0.38);
+  background: rgba(28, 30, 27, 0.32);
 }
 
-/* Calm matte surfaces (~88-93% luminance, zero white glare) */
+/* Soft sage-alabaster surfaces (airy off-white chrome + crisp alabaster canvas) */
 html[data-theme="light"] .bg-\[\#0c0c0e\],
 html[data-theme="light"] .bg-\[\#0d0d0d\],
 html[data-theme="light"] .bg-\[\#0e0e0e\],
 html[data-theme="light"] .bg-\[\#080808\],
 html[data-theme="light"] .bg-\[\#090909\] {
-  background-color: #e3e2dd !important;
+  background-color: #f2f3ef !important;
 }
 
 html[data-theme="light"] .bg-\[\#111111\],
@@ -134,7 +134,7 @@ html[data-theme="light"] .bg-\[\#161616\],
 html[data-theme="light"] .bg-\[\#161619\],
 html[data-theme="light"] .bg-\[\#171717\],
 html[data-theme="light"] .bg-\[\#17171b\] {
-  background-color: #e8e7e2 !important;
+  background-color: #f4f5f1 !important;
 }
 
 html[data-theme="light"] .bg-\[\#181818\],
@@ -145,26 +145,26 @@ html[data-theme="light"] .bg-\[\#1c1c1c\],
 html[data-theme="light"] .bg-\[\#1e1e1e\],
 html[data-theme="light"] .bg-\[\#202020\],
 html[data-theme="light"] .bg-\[\#222222\] {
-  background-color: #eeeeea !important;
+  background-color: #fafbf8 !important;
 }
 
 html[data-theme="light"] .bg-\[\#252525\],
 html[data-theme="light"] .bg-\[\#262626\],
 html[data-theme="light"] .bg-\[\#282828\],
 html[data-theme="light"] .bg-\[\#2c2c2c\] {
-  background-color: #dad9d3 !important;
+  background-color: #eaede6 !important;
 }
 
 html[data-theme="light"] .bg-\[\#424242\] {
-  background-color: #f4f3ef !important;
-  color: #18181b !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08) !important;
+  background-color: #ffffff !important;
+  color: #1c1e1b !important;
+  box-shadow: 0 1px 2px rgba(20, 24, 18, 0.07) !important;
 }
 
 html[data-theme="light"] [class*="hover:bg-[#282828]"]:hover,
 html[data-theme="light"] [class*="hover:bg-[#252525]"]:hover,
 html[data-theme="light"] [class*="hover:bg-[#2c2c2c]"]:hover {
-  background-color: #cecdc6 !important;
+  background-color: #e1e4dc !important;
 }
 
 /* Override inline dark backgrounds in modals/menus (excluding SplashScreen) */
@@ -172,15 +172,15 @@ html[data-theme="light"] [style*="background-color: rgb(24, 24, 24)"],
 html[data-theme="light"] [style*="background-color: rgb(18, 18, 18)"],
 html[data-theme="light"] [style*="background-color: rgb(32, 32, 32)"],
 html[data-theme="light"] [style*="background-color: rgb(30, 30, 30)"] {
-  background-color: #eeeeea !important;
-  color: #18181b !important;
+  background-color: #fafbf8 !important;
+  color: #1c1e1b !important;
 }
 
 html[data-theme="light"] [style*="background-color: rgb(34, 34, 34)"],
 html[data-theme="light"] [style*="background-color: rgb(39, 39, 42)"],
 html[data-theme="light"] [style*="background-color: rgb(38, 38, 38)"] {
-  background-color: #dad9d3 !important;
-  color: #18181b !important;
+  background-color: #eaede6 !important;
+  color: #1c1e1b !important;
 }
 
 /* Selected engine pill in Tools modal (#0a2540 -> soft sky tint) */
@@ -193,42 +193,44 @@ html[data-theme="light"] [style*="background-color: rgb(10, 37, 64)"] {
 
 /* Fix inline white/light text in modals for light mode */
 html[data-theme="light"] [style*="color: rgb(255, 255, 255)"] {
-  color: #18181b !important;
-}
-html[data-theme="light"] [style*="color: rgb(228, 228, 231)"],
-html[data-theme="light"] [style*="color: rgb(212, 212, 216)"] {
-  color: #27272a !important;
-}
-html[data-theme="light"] [style*="color: rgb(161, 161, 170)"] {
-  color: #52525b !important;
+  color: #1c1e1b !important;
 }
 
-/* High-contrast charcoal text */
+html[data-theme="light"] [style*="color: rgb(228, 228, 231)"],
+html[data-theme="light"] [style*="color: rgb(212, 212, 216)"] {
+  color: #2c2f2a !important;
+}
+
+html[data-theme="light"] [style*="color: rgb(161, 161, 170)"] {
+  color: #5c6057 !important;
+}
+
+/* High-contrast charcoal-olive ink text */
 html[data-theme="light"] .text-white,
 html[data-theme="light"] .text-zinc-100 {
-  color: #18181b !important;
+  color: #1c1e1b !important;
 }
 
 html[data-theme="light"] .text-zinc-200 {
-  color: #27272a !important;
+  color: #2c2f2a !important;
 }
 
 html[data-theme="light"] .text-zinc-300 {
-  color: #3f3f46 !important;
+  color: #444840 !important;
 }
 
 html[data-theme="light"] .text-zinc-400 {
-  color: #52525b !important;
+  color: #5c6057 !important;
 }
 
 html[data-theme="light"] .text-zinc-500,
 html[data-theme="light"] .text-zinc-600 {
-  color: #6b7280 !important;
+  color: #71756c !important;
 }
 
 html[data-theme="light"] input::placeholder,
 html[data-theme="light"] textarea::placeholder {
-  color: #71717a !important;
+  color: #82877d !important;
 }
 
 /* Accent & diagnostic status colors with strong contrast on light surfaces */
@@ -277,18 +279,26 @@ html[data-theme="light"] button.bg-white {
   background-color: #18181b !important;
   color: #fafaf8 !important;
 }
-html[data-theme="light"] button.bg-white * {
+
+html[data-theme="light"] button.bg-white:hover {
+  background-color: #27272a !important;
+}
+
+html[data-theme="light"] button.bg-white *,
+html[data-theme="light"] button.bg-white svg {
   color: #fafaf8 !important;
 }
 
 /* Subtle borders & hover/active tints (exact selectors so hover/active classes never apply at rest) */
 html[data-theme="light"] .border-white\/5,
+html[data-theme="light"] .border-white\/\[0\.06\],
+html[data-theme="light"] .border-white\/\[0\.08\],
 html[data-theme="light"] .border-white\/10,
 html[data-theme="light"] .border-white\/20,
-html[data-theme="light"] .divide-white\/5 > :not(:last-child),
+html[data-theme="light"] .divide-white\/5> :not(:last-child),
 html[data-theme="light"] .hover\:border-white\/5:hover,
 html[data-theme="light"] .focus-within\:border-white\/25:focus-within {
-  border-color: rgba(24, 24, 27, 0.11) !important;
+  border-color: rgba(28, 30, 27, 0.09) !important;
 }
 
 html[data-theme="light"] .bg-white\/\[0\.03\],
@@ -296,7 +306,7 @@ html[data-theme="light"] .bg-white\/\[0\.04\],
 html[data-theme="light"] .bg-white\/\[0\.06\],
 html[data-theme="light"] .bg-white\/\[0\.07\],
 html[data-theme="light"] .bg-white\/5 {
-  background-color: rgba(24, 24, 27, 0.05) !important;
+  background-color: rgba(28, 30, 27, 0.045) !important;
 }
 
 html[data-theme="light"] .bg-white\/\[0\.12\],
@@ -304,7 +314,7 @@ html[data-theme="light"] .bg-white\/10,
 html[data-theme="light"] .bg-white\/15,
 html[data-theme="light"] .bg-white\/20,
 html[data-theme="light"] .bg-white\/30 {
-  background-color: rgba(24, 24, 27, 0.09) !important;
+  background-color: rgba(28, 30, 27, 0.08) !important;
 }
 
 html[data-theme="light"] .hover\:bg-white\/\[0\.04\]:hover,
@@ -318,13 +328,13 @@ html[data-theme="light"] .hover\:bg-white\/20:hover,
 html[data-theme="light"] .hover\:bg-white\/40:hover,
 html[data-theme="light"] .active\:bg-white\/20:active,
 html[data-theme="light"] .active\:bg-white\/40:active {
-  background-color: rgba(24, 24, 27, 0.08) !important;
+  background-color: rgba(28, 30, 27, 0.075) !important;
 }
 
 html[data-theme="light"] .hover\:text-white:hover,
 html[data-theme="light"] .hover\:text-zinc-200:hover,
 html[data-theme="light"] .hover\:text-zinc-300:hover {
-  color: #18181b !important;
+  color: #1c1e1b !important;
 }
 
 /* Selectable PDF text overlay (keeps underlying rendered page crisp) */
@@ -333,6 +343,7 @@ html[data-theme="light"] .hover\:text-zinc-300:hover {
   user-select: text;
   -webkit-user-select: text;
 }
+
 .pdf-text-layer span::selection {
   background: rgba(56, 189, 248, 0.32);
   color: transparent;
@@ -346,21 +357,21 @@ html[data-theme="light"] .hover\:text-zinc-300:hover {
 }
 
 html[data-theme="light"] .coral-pdf-canvas {
-  background-color: #dcdad3 !important;
-  background-image: radial-gradient(rgba(24, 24, 27, 0.07) 1px, transparent 1px);
+  background-color: #eaede6 !important;
+  background-image: radial-gradient(rgba(28, 30, 27, 0.065) 1px, transparent 1px);
   background-size: 18px 18px;
 }
 
 /* Subtle surface depth for dark editor panes (ignored in light mode) */
 .coral-dark-rail {
-  background: linear-gradient(180deg, #18181c 0%, #121215 100%);
+  background: linear-gradient(180deg, #181818 0%, #121212 100%);
 }
+
 .coral-dark-sidebar {
-  background: linear-gradient(180deg, #141417 0%, #101013 100%);
+  background: linear-gradient(180deg, #141414 0%, #0f0f0f 100%);
 }
+
 html[data-theme="light"] .coral-dark-rail,
 html[data-theme="light"] .coral-dark-sidebar {
   background-image: none !important;
 }
-
-

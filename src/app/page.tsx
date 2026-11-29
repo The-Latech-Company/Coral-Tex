@@ -591,17 +591,35 @@ export default function Home() {
       
       {/* Frameless window title bar — draggable, blends with page */}
       <div
-        className="flex items-center justify-between h-9 px-3 shrink-0 select-none bg-[#0d0d0d]"
-        style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
+        className="flex items-center justify-between h-8 px-3 shrink-0 select-none"
+        style={{
+          WebkitAppRegion: "drag",
+          backgroundColor: theme === "light" ? "#f0f1ec" : "#0d0d0d",
+        } as React.CSSProperties}
       >
-        {/* Left: app name */}
-        <div className="flex items-center gap-2 min-w-0 max-w-[calc(100%-140px)]">
+        {/* Left: app name — truncated to avoid overflowing titlebar */}
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden max-w-[calc(100%-144px)]">
           <span
-            className="text-[11px] text-zinc-500 font-medium tracking-wide truncate shrink"
-            title={activeProject ? activeProject.title : "Coral"}
+            className="text-[11px] font-medium tracking-wide shrink-0"
+            style={{ color: theme === "light" ? "#5a5e57" : "#71717a" }}
           >
-            Coral {activeProject ? `— ${activeProject.title}` : ""}
+            Coral
           </span>
+          {activeProject && (
+            <>
+              <span
+                className="text-[11px] shrink-0"
+                style={{ color: theme === "light" ? "#9a9e97" : "#3f3f46" }}
+              >—</span>
+              <span
+                className="text-[11px] truncate min-w-0"
+                style={{ color: theme === "light" ? "#7a7e77" : "#52525b" }}
+                title={activeProject.title}
+              >
+                {activeProject.title}
+              </span>
+            </>
+          )}
         </div>
 
         {/* Right: Windows-style window controls */}
@@ -612,7 +630,7 @@ export default function Home() {
           {/* Minimize — dash */}
           <button
             onClick={handleMinimize}
-            className="w-11 h-9 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+            className="w-10 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
             title="Minimize"
           >
             <svg width="10" height="1" viewBox="0 0 10 1" fill="currentColor">
@@ -623,7 +641,7 @@ export default function Home() {
           {/* Maximize — box */}
           <button
             onClick={handleMaximize}
-            className="w-11 h-9 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+            className="w-10 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
             title="Maximize"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1">
@@ -634,7 +652,7 @@ export default function Home() {
           {/* Close — X */}
           <button
             onClick={handleClose}
-            className="w-11 h-9 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-[#c42b1c] transition-colors"
+            className="w-10 h-8 flex items-center justify-center text-zinc-400 hover:text-white hover:bg-[#c42b1c] transition-colors"
             title="Close"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round">
@@ -654,20 +672,20 @@ export default function Home() {
       ) : (
         <div className="flex flex-1 text-zinc-100 overflow-hidden font-sans select-none min-h-0">
         {/* Sidebar */}
-        <aside className="w-64 flex flex-col justify-between py-3.5 px-3 bg-[#0d0d0d] shrink-0 border-r border-transparent">
+        <aside className="w-52 flex flex-col justify-between py-2.5 px-2.5 bg-[#0d0d0d] shrink-0">
           {/* Top Section */}
-          <div className="flex flex-col space-y-3.5">
+          <div className="flex flex-col space-y-3">
             {/* Sidebar Header: Logo & Collapse Button */}
             <div className="flex items-center justify-between px-1.5 pt-0.5">
-              <button className="flex items-center gap-2.5 text-zinc-200 hover:text-white transition-colors">
+              <button className="flex items-center gap-2 text-zinc-200 hover:text-white transition-colors">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <CoralLogo className="w-6 h-6 object-contain" />
-                <span className="text-[13px] font-semibold tracking-[0.14em] text-zinc-100">
+                <CoralLogo className="w-5 h-5 object-contain" />
+                <span className="text-[12px] font-semibold tracking-[0.12em] text-zinc-100">
                   CORAL TEX
                 </span>
               </button>
-              <button className="text-zinc-400 hover:text-zinc-200 transition-colors p-1 rounded hover:bg-white/5">
-                <SidebarToggleIcon className="w-4 h-4 text-zinc-400" />
+              <button className="text-zinc-400 hover:text-zinc-200 transition-colors p-1 rounded-md hover:bg-white/5">
+                <SidebarToggleIcon className="w-3.5 h-3.5 text-zinc-400" />
               </button>
             </div>
 
@@ -675,7 +693,7 @@ export default function Home() {
             <nav>
               <button
                 onClick={() => setActiveNav("projects")}
-                className={`w-full flex items-center px-3.5 py-2.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors cursor-pointer ${
                   activeNav === "projects"
                     ? "bg-[#252525] text-white"
                     : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
@@ -690,26 +708,26 @@ export default function Home() {
           <div className="pt-2 border-t border-white/5 space-y-1">
             <button
               onClick={() => setActiveNav("settings")}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition-colors cursor-pointer group text-left ${
+              className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer group text-left ${
                 activeNav === "settings"
                   ? "bg-[#252525] text-white"
                   : "hover:bg-white/5 text-zinc-400 hover:text-zinc-100"
               }`}
             >
               <Settings
-                className={`w-4 h-4 transition-colors ${
+                className={`w-3.5 h-3.5 transition-colors ${
                   activeNav === "settings"
                     ? "text-white"
                     : "text-zinc-400 group-hover:text-zinc-200"
                 }`}
               />
-              <span className="text-[13px] font-normal">Settings</span>
+              <span className="text-[12.5px] font-normal">Settings</span>
             </button>
           </div>
         </aside>
 
         {/* Main Content Area */}
-        <main className="relative flex-1 flex flex-col bg-[#1a1a1a] rounded-tl-2xl rounded-bl-2xl overflow-hidden my-2 mr-2">
+        <main className="relative flex-1 flex flex-col bg-[#1a1a1a] rounded-xl border border-white/[0.06] overflow-hidden my-1.5 mr-1.5">
           {/* Decorative Coral Reef Bottom Pattern */}
           {activeNav === "projects" && (
             <div
@@ -738,21 +756,21 @@ export default function Home() {
               {/* Settings Page (Modern, Non-Containerized, Centered) */}
               <section
                 className="flex-1 overflow-y-auto custom-scrollbar select-text"
-                style={{ padding: "48px 32px" }}
+                style={{ padding: "28px 24px" }}
               >
                 {(() => {
                   const isLight = theme === "light";
-                  const textPrimary = isLight ? "#18181b" : "#ffffff";
-                  const textLabel = isLight ? "#18181b" : "#f4f4f5";
-                  const textMuted = isLight ? "#52525b" : "#71717a";
-                  const textSub = isLight ? "#52525b" : "#8e8e93";
-                  const dividerColor = isLight ? "rgba(24, 24, 27, 0.1)" : "rgba(255, 255, 255, 0.06)";
-                  const trackBg = isLight ? "rgba(24, 24, 27, 0.06)" : "rgba(255, 255, 255, 0.03)";
+                  const textPrimary = isLight ? "#1c1e1b" : "#ffffff";
+                  const textLabel = isLight ? "#1c1e1b" : "#f4f4f5";
+                  const textMuted = isLight ? "#5c6057" : "#71717a";
+                  const textSub = isLight ? "#5c6057" : "#8e8e93";
+                  const dividerColor = isLight ? "rgba(28, 30, 27, 0.09)" : "rgba(255, 255, 255, 0.06)";
+                  const trackBg = isLight ? "rgba(28, 30, 27, 0.05)" : "rgba(255, 255, 255, 0.03)";
                   const pillActiveBg = isLight ? "#ffffff" : "#2c2c2e";
-                  const btnBg = isLight ? "rgba(24, 24, 27, 0.07)" : "rgba(255, 255, 255, 0.06)";
+                  const btnBg = isLight ? "#eaede6" : "rgba(255, 255, 255, 0.06)";
 
                   return (
-                    <div style={{ maxWidth: "620px", width: "100%", margin: "0 auto" }}>
+                    <div style={{ maxWidth: "560px", width: "100%", margin: "0 auto" }}>
                       {/* Centered Heading */}
                       <div
                         style={{
@@ -1297,49 +1315,49 @@ export default function Home() {
           ) : (
             <>
           {/* Top Header Bar */}
-          <header className="relative z-10 h-16 px-8 flex items-center justify-between border-b border-transparent shrink-0">
+          <header className="relative z-10 h-12 px-5 flex items-center justify-between border-b border-white/5 shrink-0">
             {/* Page Title */}
-            <h1 className="text-base font-semibold text-white tracking-tight">
+            <h1 className="text-[13.5px] font-semibold text-white tracking-tight">
               Your Projects
             </h1>
 
             {/* Top Controls */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
               {/* Search Input Pill */}
-              <div className="relative flex items-center w-72 h-9 px-3.5 bg-[#252525] hover:bg-[#282828] focus-within:bg-[#282828] border border-white/5 focus-within:border-zinc-600 rounded-full transition-all">
-                <Search className="w-4 h-4 text-zinc-400 shrink-0 mr-2.5" />
+              <div className="relative flex items-center w-56 h-8 px-3 bg-[#252525] hover:bg-[#282828] focus-within:bg-[#282828] border border-white/5 focus-within:border-zinc-600 rounded-full transition-all">
+                <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0 mr-2" />
                 <input
                   type="text"
                   placeholder="Search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-transparent text-[13px] text-zinc-200 placeholder:text-zinc-500 outline-none"
+                  className="w-full bg-transparent text-[12px] text-zinc-200 placeholder:text-zinc-500 outline-none"
                 />
               </div>
 
               {/* View Switcher Capsule (List / 9-dots Grid) */}
-              <div className="flex items-center bg-[#252525] p-1 rounded-full border border-white/5">
+              <div className="flex items-center bg-[#252525] p-0.5 rounded-full border border-white/5">
                 <button
                   onClick={() => setViewMode("list")}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                  className={`w-6 h-6 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                     viewMode === "list"
                       ? "bg-[#424242] text-white shadow-sm"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                   title="List View"
                 >
-                  <ListViewIcon className="w-3.5 h-3.5" />
+                  <ListViewIcon className="w-3 h-3" />
                 </button>
                 <button
                   onClick={() => setViewMode("grid")}
-                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                  className={`w-6 h-6 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                     viewMode === "grid"
                       ? "bg-[#424242] text-white shadow-sm"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                   title="Grid View"
                 >
-                  <DotsGridIcon className="w-3.5 h-3.5" />
+                  <DotsGridIcon className="w-3 h-3" />
                 </button>
               </div>
 
@@ -1355,11 +1373,11 @@ export default function Home() {
               {/* Import Dropdown Pill */}
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="h-9 px-4 rounded-full bg-[#252525] hover:bg-[#2c2c2c] border border-white/5 text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="h-8 px-3 rounded-full bg-[#252525] hover:bg-[#2c2c2c] border border-white/5 text-zinc-200 text-[12px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
                 title="Import Project from Zip"
               >
                 <span>Import</span>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                <ChevronDown className="w-3 h-3 text-zinc-400" />
               </button>
 
               {/* + New Button — Opens Popup */}
@@ -1368,19 +1386,19 @@ export default function Home() {
                   setNewProjectName("");
                   setIsNewModalOpen(true);
                 }}
-                className="h-9 px-4 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+                className="h-8 px-3.5 rounded-full bg-white hover:bg-zinc-200 text-black text-[12px] font-semibold flex items-center gap-1 transition-colors shadow-sm cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5 text-black stroke-[2.5]" />
+                <Plus className="w-3 h-3 text-black stroke-[2.5]" />
                 <span>New</span>
-                <ChevronDown className="w-3.5 h-3.5 text-black stroke-[2.5]" />
+                <ChevronDown className="w-3 h-3 text-black stroke-[2.5]" />
               </button>
             </div>
           </header>
 
           {/* Projects View */}
-          <section className="relative z-10 flex-1 px-8 pt-4 overflow-y-auto custom-scrollbar">
+          <section className="relative z-10 flex-1 px-5 pt-4 overflow-y-auto custom-scrollbar">
             {filteredProjects.length === 0 ? (
-              <div className="flex flex-col items-center justify-center min-h-[460px] h-full text-center select-none py-6 pointer-events-none">
+              <div className="flex flex-col items-center justify-center min-h-[380px] h-full text-center select-none py-4 pointer-events-none">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/epty.png"
@@ -1389,19 +1407,19 @@ export default function Home() {
                     filter: theme === "light" ? "invert(1)" : "none",
                     opacity: theme === "light" ? 0.84 : 0.88,
                   }}
-                  className="w-72 sm:w-80 max-w-full h-auto object-contain mb-3 select-none pointer-events-none"
+                  className="w-64 sm:w-72 max-w-full h-auto object-contain mb-2.5 select-none pointer-events-none"
                 />
-                <p className="text-sm font-medium text-zinc-300">
+                <p className="text-[13px] font-medium text-zinc-300">
                   {searchQuery ? "No matching projects" : "No projects yet"}
                 </p>
-                <p className="text-xs text-zinc-500 mt-1 max-w-xs">
+                <p className="text-[11.5px] text-zinc-500 mt-1 max-w-xs">
                   {searchQuery
                     ? "Try a different search query."
                     : "Click '+ New' above to create your first LaTeX project."}
                 </p>
               </div>
             ) : viewMode === "grid" ? (
-              <div className="flex flex-wrap gap-7">
+              <div className="flex flex-wrap gap-5">
                 {filteredProjects.map((project) => (
                   <div
                     key={project.id}
@@ -1439,8 +1457,8 @@ export default function Home() {
               <div className="w-full max-w-5xl pb-8">
                 {/* List Column Header */}
                 <div
-                  style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 140px 120px 72px" }}
-                  className="items-center px-3 pb-2.5 border-b border-white/5 text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                  style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 130px 110px 64px" }}
+                  className="items-center px-2.5 pb-2 border-b border-white/5 text-[10.5px] font-medium uppercase tracking-wider text-zinc-500"
                 >
                   <span>Project</span>
                   <span>Created</span>
@@ -1454,8 +1472,8 @@ export default function Home() {
                     <div
                       key={project.id}
                       onClick={() => openProject(project)}
-                      style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 140px 120px 72px" }}
-                      className="group items-center py-3 px-3 hover:bg-white/[0.04] rounded-xl transition-colors cursor-pointer"
+                      style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 130px 110px 64px" }}
+                      className="group items-center py-2 px-2.5 hover:bg-white/[0.04] rounded-lg transition-colors cursor-pointer"
                     >
                       <div className="flex items-center gap-3.5 min-w-0 pr-4">
                         <PaperThumbnail project={project} size="list" />

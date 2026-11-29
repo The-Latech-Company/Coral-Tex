@@ -2309,7 +2309,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       {/* ── 0. Vertical Activity Icon Rail ── */}
       <nav
         aria-label="Sidebar Navigation"
-        className="w-10 flex flex-col items-center justify-between py-2 bg-[#121212] border-r border-white/5 shrink-0 select-none z-20"
+        className="w-10 flex flex-col items-center justify-between py-2 bg-[#121212] coral-dark-rail border-r border-white/[0.08] shrink-0 select-none z-20"
       >
         <div className="flex flex-col items-center gap-1 w-full px-1">
           {/* Top Logo */}
@@ -2433,7 +2433,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           <aside
             ref={sidebarRef}
             style={{ width: `${sidebarWidth}px` }}
-            className="flex flex-col h-full p-3 bg-[#0d0d0d] shrink-0 border-r border-white/5 overflow-hidden select-none"
+            className="flex flex-col h-full p-3 bg-[#0d0d0d] coral-dark-sidebar shrink-0 border-r border-white/[0.08] overflow-hidden select-none"
           >
             {/* Panel Header */}
             <div className="flex items-center justify-between px-1 pb-2.5 mb-1.5 border-b border-white/5 shrink-0">
@@ -3157,7 +3157,10 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
       )}
 
       {/* ── 2. Center Pane: VS Code-Grade Editor + AI Assistant ── */}
-      <section className="flex-1 flex flex-col bg-[#0e0e0e] border-r border-white/5 overflow-hidden min-w-[280px]">
+      <section
+        style={{ backgroundColor: isLightTheme ? "#e3e2dd" : "#0c0c0e" }}
+        className="flex-1 flex flex-col bg-[#0c0c0e] border-r border-white/[0.08] overflow-hidden min-w-[280px]"
+      >
         {/* Editor Top Bar */}
         <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#0e0e0e]">
           {/* Active File Tab */}
@@ -3601,11 +3604,17 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
 
       {/* ── 3. Right Pane: PDF Preview / Document Viewer ── */}
       <section
-        style={{ width: `${pdfWidth}px` }}
-        className="flex flex-col bg-[#141414] overflow-hidden shrink-0 min-w-[260px]"
+        style={{
+          width: `${pdfWidth}px`,
+          backgroundColor: isLightTheme ? "#e8e7e2" : "#161619",
+        }}
+        className="flex flex-col bg-[#161619] overflow-hidden shrink-0 min-w-[260px]"
       >
         {/* Preview Header */}
-        <div className="h-11 px-4 flex items-center justify-between border-b border-white/5 shrink-0 bg-[#141414]">
+        <div
+          style={{ backgroundColor: isLightTheme ? "#e8e7e2" : "#17171b" }}
+          className="h-11 px-4 flex items-center justify-between border-b border-white/[0.08] shrink-0 bg-[#17171b]"
+        >
           {/* Split Recompile Button + Dropdown */}
           <div ref={recompileMenuRef} className="relative">
             <div className="flex items-center rounded-full border border-white/10 bg-[#1e1e1e] shadow-sm overflow-hidden">
@@ -3799,7 +3808,12 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
         </div>
 
         {/* PDF Document Canvas View */}
-        <div className="flex-1 overflow-auto p-4 flex items-center justify-center bg-[#171717] relative select-text">
+        <div
+          style={{
+            backgroundColor: isLightTheme ? "#dcdad3" : "#151518",
+          }}
+          className="flex-1 overflow-auto p-4 flex items-center justify-center coral-pdf-canvas relative select-text"
+        >
           {pdfPages.length > 0 ? (
             /* Multi-Page Rendered Canvas View */
             <div className="w-full h-full overflow-y-auto custom-scrollbar flex flex-col items-center gap-6 py-6 px-4">

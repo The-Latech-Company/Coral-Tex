@@ -118,6 +118,7 @@ html[data-theme="light"] .custom-scrollbar::-webkit-scrollbar-thumb:hover {
 }
 
 /* Calm matte surfaces (~88-93% luminance, zero white glare) */
+html[data-theme="light"] .bg-\[\#0c0c0e\],
 html[data-theme="light"] .bg-\[\#0d0d0d\],
 html[data-theme="light"] .bg-\[\#0e0e0e\],
 html[data-theme="light"] .bg-\[\#080808\],
@@ -128,13 +129,17 @@ html[data-theme="light"] .bg-\[\#090909\] {
 html[data-theme="light"] .bg-\[\#111111\],
 html[data-theme="light"] .bg-\[\#121212\],
 html[data-theme="light"] .bg-\[\#141414\],
+html[data-theme="light"] .bg-\[\#141417\],
 html[data-theme="light"] .bg-\[\#161616\],
-html[data-theme="light"] .bg-\[\#171717\] {
+html[data-theme="light"] .bg-\[\#161619\],
+html[data-theme="light"] .bg-\[\#171717\],
+html[data-theme="light"] .bg-\[\#17171b\] {
   background-color: #e8e7e2 !important;
 }
 
 html[data-theme="light"] .bg-\[\#181818\],
 html[data-theme="light"] .bg-\[\#181818\]\/95,
+html[data-theme="light"] .bg-\[\#18181c\],
 html[data-theme="light"] .bg-\[\#1a1a1a\],
 html[data-theme="light"] .bg-\[\#1c1c1c\],
 html[data-theme="light"] .bg-\[\#1e1e1e\],
@@ -331,6 +336,31 @@ html[data-theme="light"] .hover\:text-zinc-300:hover {
 .pdf-text-layer span::selection {
   background: rgba(56, 189, 248, 0.32);
   color: transparent;
+}
+
+/* Tactile drafting-mat texture for PDF preview well */
+.coral-pdf-canvas {
+  background-color: #151518;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+html[data-theme="light"] .coral-pdf-canvas {
+  background-color: #dcdad3 !important;
+  background-image: radial-gradient(rgba(24, 24, 27, 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Subtle surface depth for dark editor panes (ignored in light mode) */
+.coral-dark-rail {
+  background: linear-gradient(180deg, #18181c 0%, #121215 100%);
+}
+.coral-dark-sidebar {
+  background: linear-gradient(180deg, #141417 0%, #101013 100%);
+}
+html[data-theme="light"] .coral-dark-rail,
+html[data-theme="light"] .coral-dark-sidebar {
+  background-image: none !important;
 }
 
 

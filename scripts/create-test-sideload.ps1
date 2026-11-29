@@ -25,7 +25,14 @@ function Resolve-SignTool {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if (-not $StoreMsixPath) {
-    $StoreMsixPath = Join-Path $repoRoot "dist\SHR.CoralTex_1.0.0.0_x64.msix"
+    $latestMsix = Get-ChildItem -LiteralPath (Join-Path $repoRoot "dist") -Filter "SHR.CoralTex_*_x64.msix" -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1
+    if ($latestMsix) {
+        $StoreMsixPath = $latestMsix.FullName
+    } else {
+        $StoreMsixPath = Join-Path $repoRoot "dist\SHR.CoralTex_1.2.0.0_x64.msix"
+    }
 }
 if (-not $OutputDir) {
     $OutputDir = Join-Path $repoRoot "dist\test-sideload"

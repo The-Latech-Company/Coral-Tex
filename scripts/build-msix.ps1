@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$IdentityName = "SHR.CoralTex",
     [string]$Publisher = "CN=8E256462-91A2-4603-AE5E-E2962763C3B0",

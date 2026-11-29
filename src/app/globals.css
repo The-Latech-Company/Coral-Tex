@@ -322,4 +322,15 @@ html[data-theme="light"] .hover\:text-zinc-300:hover {
   color: #18181b !important;
 }
 
+/* Selectable PDF text overlay (keeps underlying rendered page crisp) */
+.pdf-text-layer span {
+  color: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pdf-text-layer span::selection {
+  background: rgba(56, 189, 248, 0.32);
+  color: transparent;
+}
+
 

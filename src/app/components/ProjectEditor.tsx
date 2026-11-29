@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Editor, { OnMount, BeforeMount } from "@monaco-editor/react";
+import JSZip from "jszip";
 import { idbGet, idbSet, idbDelete } from "@/lib/storage";
 import {
   ChevronDown,
@@ -44,6 +45,7 @@ import {
   Eye,
   Code2,
   RefreshCw,
+  Archive,
 } from "lucide-react";
 import {
   paraphraseText,
@@ -71,6 +73,11 @@ import {
   extractLatexSnippet,
 } from "@/lib/ai";
 import { registerLatexIntelliSense } from "@/lib/latexIntelliSense";
+import {
+  extractPdfTextPages,
+  findLatexSourceLine,
+  PdfTextPage,
+} from "@/lib/pdfTextSync";
 
 interface Project {
   id: string;
@@ -1658,18 +1665,134 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     }, 50);
   };
 
+  const [downloadPopup, setDownloadPopup] = useState<{
+    type: "PDF" | "ZIP";
+    fileName: string;
+    details: string;
+  } | null>(null);
+  const downloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pdfTextPages, setPdfTextPages] = useState<PdfTextPage[]>([]);
+
+  useEffect(() => {
+    if (!pdfUrl) {
+      setPdfTextPages([]);
+      return;
+    }
+    let cancelled = false;
+    extractPdfTextPages(pdfUrl)
+      .then((pages) => {
+        if (!cancelled) {
+          setPdfTextPages(pages);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPdfTextPages([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfUrl]);
+
+  const handlePdfDoubleClick = (
+    pageIdx: number,
+    clickedSpanText: string,
+    spanTopPct: number
+  ) => {
+    const selectedText = window.getSelection()?.toString().trim() || "";
+    const queryText = selectedText || clickedSpanText.trim();
+    const pageItems = pdfTextPages[pageIdx]?.items || [];
+    const lineContext = pageItems
+      .filter((item) => Math.abs(item.topPct - spanTopPct) <= 1.2)
+      .sort((a, b) => a.leftPct - b.leftPct)
+      .map((item) => item.str)
+      .join(" ");
+
+    const target = findLatexSourceLine(
+      files,
+      activeFileName,
+      latexCode,
+      queryText,
+      lineContext
+    );
+    if (!target) return;
+
+    const focusLine = () => {
+      if (!editorRef.current) return;
+      editorRef.current.revealLineInCenter(target.lineNumber);
+      editorRef.current.setPosition({
+        lineNumber: target.lineNumber,
+        column: target.column,
+      });
+      editorRef.current.focus();
+    };
+
+    if (target.fileName !== activeFileName) {
+      setActiveFileName(target.fileName);
+      setTimeout(focusLine, 70);
+    } else {
+      focusLine();
+    }
+  };
+
+  const showDownloadSuccess = (type: "PDF" | "ZIP", fileName: string, details: string) => {
+    setDownloadPopup({ type, fileName, details });
+    if (downloadTimerRef.current) {
+      clearTimeout(downloadTimerRef.current);
+    }
+    downloadTimerRef.current = setTimeout(() => {
+      setDownloadPopup(null);
+    }, 3800);
+  };
+
   // Download compiled PDF
   const handleDownloadPdf = () => {
     if (!pdfUrl) {
       alert("No compiled PDF available to download yet. Try compiling with Ctrl+S first.");
       return;
     }
+    const fileName = `${project.title || "coral-document"}.pdf`;
     const a = document.createElement("a");
     a.href = pdfUrl;
-    a.download = `${project.title || "coral-document"}.pdf`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    showDownloadSuccess("PDF", fileName, "Compiled PDF downloaded successfully.");
+  };
+
+  // Export entire project as a ZIP archive
+  const handleExportZip = async () => {
+    if (files.length === 0) return;
+    const zip = new JSZip();
+    for (const file of files) {
+      const content = file.name === activeFileName ? latexCode : file.content;
+      if (content.startsWith("data:")) {
+        const b64Idx = content.indexOf(";base64,");
+        if (b64Idx !== -1) {
+          zip.file(file.name, content.slice(b64Idx + 8), { base64: true });
+          continue;
+        }
+      }
+      zip.file(file.name, content);
+    }
+    const blob = await zip.generateAsync({ type: "blob" });
+    const url = URL.createObjectURL(blob);
+    const safeTitle = (project.title || "coral-project").replace(/[<>:"/\\|?*]+/g, "_");
+    const zipName = `${safeTitle}.zip`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = zipName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showDownloadSuccess(
+      "ZIP",
+      zipName,
+      `Exported ${files.length} project ${files.length === 1 ? "file" : "files"}.`
+    );
   };
 
   // Check if editor has active text selection
@@ -1978,6 +2101,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     monaco.languages.setMonarchTokensProvider("latex", {
       tokenizer: {
         root: [
+          [/\\[%$&_{}#\\]/, "tag.latex"],
           [/%.*$/, "comment.latex"],
           [
             /\\(documentclass|usepackage|begin|end|section|subsection|subsubsection|title|author|date|maketitle|setlength|textbf|textit|emph|cite|ref|label|input|include|centering|caption)\b/,
@@ -3103,6 +3227,14 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               </button>
             )}
             <button
+              onClick={handleExportZip}
+              className="px-3 py-1 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-300 hover:text-white text-xs font-normal flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+              title="Export project files as ZIP"
+            >
+              <Archive className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Export ZIP</span>
+            </button>
+            <button
               onClick={() => setShowToolsModal(!showToolsModal)}
               className="px-3 py-1 rounded-full bg-[#1e1e1e] hover:bg-[#252525] border border-white/10 text-zinc-300 hover:text-white text-xs font-normal flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               title="Compiler Settings & Tools"
@@ -3650,6 +3782,13 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               <Download className="w-3.5 h-3.5" />
             </button>
             <button
+              onClick={handleExportZip}
+              title="Export project as ZIP"
+              className="hover:text-white transition-colors cursor-pointer p-1"
+            >
+              <Archive className="w-3.5 h-3.5" />
+            </button>
+            <button
               onClick={() => setShowLogDrawer(!showLogDrawer)}
               title="Show build logs"
               className="hover:text-white transition-colors cursor-pointer p-1"
@@ -3669,18 +3808,47 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   key={idx}
                   className="relative shadow-2xl rounded-[3px] bg-white transition-transform"
                   style={{
+                    containerType: "inline-size",
+                    width: "min(720px, 100%)",
                     transform: `scale(${zoomLevel / 100})`,
                     transformOrigin: "top center",
-                    maxWidth: "100%",
                   }}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`data:image/jpeg;base64,${pageBase64}`}
                     alt={`Page ${idx + 1}`}
-                    className="w-full max-w-[720px] h-auto block select-none rounded-[2px]"
+                    className="w-full h-auto block select-none pointer-events-none rounded-[2px]"
                   />
-                  <div className="absolute bottom-2 right-3 text-[10px] text-zinc-400 font-mono bg-white/90 px-1.5 py-0.5 rounded shadow-sm select-none border border-black/5">
+                  {pdfTextPages[idx] && (
+                    <div
+                      className="pdf-text-layer absolute inset-0 overflow-hidden cursor-text select-text"
+                      data-allow-context-menu="true"
+                      title="Drag to select text, or double-click to jump to source line"
+                    >
+                      {pdfTextPages[idx].items.map((item, sIdx) => (
+                        <span
+                          key={sIdx}
+                          onDoubleClick={() =>
+                            handlePdfDoubleClick(idx, item.str, item.topPct)
+                          }
+                          style={{
+                            position: "absolute",
+                            left: `${item.leftPct}%`,
+                            top: `${item.topPct}%`,
+                            width: `${item.widthPct}%`,
+                            height: `${item.heightPct}%`,
+                            fontSize: `${item.fontSizeCqw}cqw`,
+                            lineHeight: 1,
+                            whiteSpace: "pre",
+                          }}
+                        >
+                          {item.str}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="absolute bottom-2 right-3 text-[10px] text-zinc-400 font-mono bg-white/90 px-1.5 py-0.5 rounded shadow-sm select-none pointer-events-none border border-black/5 z-10">
                     {idx + 1} / {pdfPages.length}
                   </div>
                 </div>
@@ -4440,6 +4608,75 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Download Success Popup (PDF / ZIP) */}
+      {downloadPopup && (
+        <div
+          className="fixed z-50 flex items-start shadow-2xl animate-in fade-in duration-150"
+          style={{
+            bottom: "20px",
+            right: "20px",
+            maxWidth: "360px",
+            padding: "14px 16px",
+            gap: "12px",
+            borderRadius: "14px",
+            backgroundColor: isLightTheme ? "#eeeeea" : "#181818",
+            border: isLightTheme ? "1px solid rgba(24, 24, 27, 0.14)" : "1px solid rgba(255, 255, 255, 0.12)",
+            color: isLightTheme ? "#18181b" : "#f4f4f5",
+          }}
+        >
+          <div
+            className="flex items-center justify-center shrink-0"
+            style={{
+              width: "32px",
+              height: "32px",
+              borderRadius: "9999px",
+              backgroundColor: isLightTheme ? "rgba(21, 128, 61, 0.12)" : "rgba(74, 222, 128, 0.15)",
+              color: isLightTheme ? "#15803d" : "#4ade80",
+            }}
+          >
+            <Check className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold leading-tight">
+              {downloadPopup.type === "PDF" ? "PDF Downloaded" : "ZIP Exported"}
+            </div>
+            <div
+              className="text-[12px] font-medium truncate"
+              style={{
+                marginTop: "3px",
+                color: isLightTheme ? "#27272a" : "#e4e4e7",
+              }}
+              title={downloadPopup.fileName}
+            >
+              {downloadPopup.fileName}
+            </div>
+            <div
+              className="text-[11px]"
+              style={{
+                marginTop: "2px",
+                color: isLightTheme ? "#52525b" : "#a1a1aa",
+              }}
+            >
+              {downloadPopup.details}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDownloadPopup(null)}
+            className="flex items-center justify-center shrink-0 cursor-pointer"
+            style={{
+              width: "24px",
+              height: "24px",
+              borderRadius: "6px",
+              color: isLightTheme ? "#52525b" : "#a1a1aa",
+            }}
+            title="Dismiss"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

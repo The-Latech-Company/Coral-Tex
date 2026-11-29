@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/logo/coraltexpng.png" alt="Coral TeX Logo" width="96" height="96" />
+  <img src="public/logo/corallogosvg.svg" alt="Coral TeX Logo" width="96" height="96" />
   <h1>Coral TeX</h1>
   <p><strong>An offline-first LaTeX IDE & compiler for Windows with live PDF preview, LaTeX IntelliSense, and an offline WordNet paraphraser.</strong></p>
 

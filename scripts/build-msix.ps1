@@ -35,7 +35,8 @@ function Save-ResizedPng {
         [int]$CanvasWidth,
         [int]$CanvasHeight,
         [int]$DrawWidth = 0,
-        [int]$DrawHeight = 0
+        [int]$DrawHeight = 0,
+        [switch]$InvertToWhite
     )
     if ($DrawWidth -le 0) { $DrawWidth = $CanvasWidth }
     if ($DrawHeight -le 0) { $DrawHeight = $CanvasHeight }
@@ -47,7 +48,18 @@ function Save-ResizedPng {
     $gfx.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $offsetX = [int](($CanvasWidth - $DrawWidth) / 2)
     $offsetY = [int](($CanvasHeight - $DrawHeight) / 2)
-    $gfx.DrawImage($SourceImage, $offsetX, $offsetY, $DrawWidth, $DrawHeight)
+    if ($InvertToWhite) {
+        $matrix = New-Object System.Drawing.Imaging.ColorMatrix
+        $matrix.Matrix00 = -1; $matrix.Matrix11 = -1; $matrix.Matrix22 = -1
+        $matrix.Matrix40 = 0.97; $matrix.Matrix41 = 0.97; $matrix.Matrix42 = 0.96
+        $attrs = New-Object System.Drawing.Imaging.ImageAttributes
+        $attrs.SetColorMatrix($matrix)
+        $destRect = New-Object System.Drawing.Rectangle($offsetX, $offsetY, $DrawWidth, $DrawHeight)
+        $gfx.DrawImage($SourceImage, $destRect, 0, 0, $SourceImage.Width, $SourceImage.Height, [System.Drawing.GraphicsUnit]::Pixel, $attrs)
+        $attrs.Dispose()
+    } else {
+        $gfx.DrawImage($SourceImage, $offsetX, $offsetY, $DrawWidth, $DrawHeight)
+    }
     $gfx.Dispose()
     $bmp.Save($DestPath, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
@@ -143,7 +155,7 @@ try {
     }
     foreach ($ts in @(16, 20, 24, 32, 40, 48, 64, 96, 256)) {
         Save-ResizedPng -SourceImage $masterImg -DestPath (Join-Path $assetsDir "Square44x44Logo.targetsize-$ts.png") -CanvasWidth $ts -CanvasHeight $ts
-        Save-ResizedPng -SourceImage $masterImg -DestPath (Join-Path $assetsDir "Square44x44Logo.altform-unplated_targetsize-$ts.png") -CanvasWidth $ts -CanvasHeight $ts
+        Save-ResizedPng -SourceImage $masterImg -DestPath (Join-Path $assetsDir "Square44x44Logo.altform-unplated_targetsize-$ts.png") -CanvasWidth $ts -CanvasHeight $ts -InvertToWhite
         Save-ResizedPng -SourceImage $masterImg -DestPath (Join-Path $assetsDir "Square44x44Logo.altform-lightunplated_targetsize-$ts.png") -CanvasWidth $ts -CanvasHeight $ts
     }
 
@@ -194,7 +206,7 @@ $manifestXml = @"
       <uap:VisualElements
         DisplayName="$(Escape-Xml $DisplayName)"
         Description="Offline-first LaTeX editor and compiler with instant live PDF preview and offline writing tools."
-        BackgroundColor="#161419"
+        BackgroundColor="#efeee9"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile

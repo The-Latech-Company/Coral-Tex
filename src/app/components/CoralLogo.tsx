@@ -11,7 +11,7 @@ interface CoralLogoProps {
 export default function CoralLogo({
   className = "w-6 h-6 object-contain",
   style,
-  alt = "Coral",
+  alt = "Coral TeX",
 }: CoralLogoProps) {
   const [isLight, setIsLight] = useState(false);
 
@@ -34,10 +34,13 @@ export default function CoralLogo({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={isLight ? "/logo/coraltex-screen-light.svg" : "/logo/coraltex-screen.svg"}
+      src="/logo/corallogosvg.svg"
       alt={alt}
       className={className}
-      style={style}
+      style={{
+        filter: isLight ? "none" : "invert(1) brightness(0.96)",
+        ...style,
+      }}
     />
   );
 }

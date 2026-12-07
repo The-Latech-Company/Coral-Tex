@@ -13,6 +13,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import CoralLogo from "./CoralLogo";
+import { Dialog } from "@/components/Dialog";
 import {
   AiProvider,
   AiSettings,
@@ -59,8 +60,6 @@ export default function AiSettingsDialog({
       setSavedSuccess(false);
     }
   }, [isOpen]);
-
-  if (!isOpen) return null;
 
   const currentProvider = settings.provider;
   const models = PROVIDER_MODELS[currentProvider] || [];
@@ -185,71 +184,16 @@ export default function AiSettingsDialog({
   const help = getHelpLink();
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: "rgba(0, 0, 0, 0.75)", backdropFilter: "blur(4px)" }}
-      onClick={onClose}
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title="AI Assistant"
+      description="Select provider and enter your API key"
+      className="w-[500px]"
     >
-      <div
-        style={{
-          width: "500px",
-          maxWidth: "94vw",
-          backgroundColor: "#181818",
-          border: "1px solid rgba(255, 255, 255, 0.1)",
-          borderRadius: "24px",
-          padding: "24px",
-          boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.85)",
-          userSelect: "text",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <div
-              style={{
-                width: "36px",
-                height: "36px",
-                borderRadius: "9999px",
-                backgroundColor: "rgba(255, 255, 255, 0.06)",
-                border: "1px solid rgba(255, 255, 255, 0.1)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <CoralLogo className="w-4 h-4 object-contain opacity-90" />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: "15px", fontWeight: 600, color: "#ffffff", letterSpacing: "-0.01em" }}>
-                AI Assistant
-              </h3>
-              <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#a1a1aa" }}>
-                Select provider and enter your API key
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              width: "28px",
-              height: "28px",
-              borderRadius: "9999px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "transparent",
-              border: "none",
-              color: "#a1a1aa",
-              cursor: "pointer",
-            }}
-            className="hover:bg-white/10 hover:text-white transition-colors"
-          >
-            <X style={{ width: "16px", height: "16px" }} />
-          </button>
-        </div>
+      <div className="mt-4 select-text">
 
         {/* Provider Tabs */}
         <div style={{ marginBottom: "16px" }}>
@@ -444,8 +388,8 @@ export default function AiSettingsDialog({
                 settings.provider === "gemini"
                   ? "AIzaSy..."
                   : settings.provider === "openrouter"
-                  ? "sk-or-v1-..."
-                  : "sk-..."
+                    ? "sk-or-v1-..."
+                    : "sk-..."
               }
               style={{
                 width: "100%",
@@ -497,20 +441,20 @@ export default function AiSettingsDialog({
                 testStatus === "testing"
                   ? "rgba(255, 255, 255, 0.06)"
                   : testStatus === "success"
-                  ? "rgba(34, 197, 94, 0.15)"
-                  : "rgba(239, 68, 68, 0.15)",
+                    ? "rgba(34, 197, 94, 0.15)"
+                    : "rgba(239, 68, 68, 0.15)",
               border:
                 testStatus === "testing"
                   ? "1px solid rgba(255, 255, 255, 0.12)"
                   : testStatus === "success"
-                  ? "1px solid rgba(34, 197, 94, 0.3)"
-                  : "1px solid rgba(239, 68, 68, 0.3)",
+                    ? "1px solid rgba(34, 197, 94, 0.3)"
+                    : "1px solid rgba(239, 68, 68, 0.3)",
               color:
                 testStatus === "testing"
                   ? "#d4d4d8"
                   : testStatus === "success"
-                  ? "#4ade80"
-                  : "#fca5a5",
+                    ? "#4ade80"
+                    : "#fca5a5",
             }}
           >
             {testStatus === "testing" && <RotateCw className="w-3.5 h-3.5 animate-spin shrink-0 text-zinc-400" />}
@@ -597,6 +541,6 @@ export default function AiSettingsDialog({
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

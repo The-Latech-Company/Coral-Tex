@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 
 interface CoralLogoProps {
   className?: string;
@@ -13,24 +13,6 @@ export default function CoralLogo({
   style,
   alt = "Coral TeX",
 }: CoralLogoProps) {
-  const [isLight, setIsLight] = useState(false);
-
-  useEffect(() => {
-    const syncTheme = () => {
-      const light =
-        document.documentElement.getAttribute("data-theme") === "light" ||
-        localStorage.getItem("coral_theme") === "light";
-      setIsLight(light);
-    };
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["data-theme"],
-    });
-    return () => observer.disconnect();
-  }, []);
-
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -38,7 +20,7 @@ export default function CoralLogo({
       alt={alt}
       className={className}
       style={{
-        filter: isLight ? "none" : "invert(1) brightness(0.96)",
+        filter: "invert(1) brightness(0.96)",
         ...style,
       }}
     />

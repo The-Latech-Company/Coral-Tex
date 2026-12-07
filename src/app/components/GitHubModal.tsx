@@ -348,7 +348,7 @@ export function PublishGitHubModal({
     setLoadingRepos(true);
     fetchGitHubRepos(settings.githubToken)
       .then(setRepos)
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoadingRepos(false));
   }, [isOpen, mode, hasToken, settings.githubToken]);
 
@@ -412,22 +412,20 @@ export function PublishGitHubModal({
           <button
             type="button"
             onClick={() => setMode("create")}
-            className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
-              mode === "create"
-                ? "border-white text-white"
-                : "border-transparent text-zinc-400 hover:text-zinc-200"
-            }`}
+            className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${mode === "create"
+              ? "border-white text-white"
+              : "border-transparent text-zinc-400 hover:text-zinc-200"
+              }`}
           >
             Create New Repo
           </button>
           <button
             type="button"
             onClick={() => setMode("existing")}
-            className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
-              mode === "existing"
-                ? "border-white text-white"
-                : "border-transparent text-zinc-400 hover:text-zinc-200"
-            }`}
+            className={`px-3 py-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${mode === "existing"
+              ? "border-white text-white"
+              : "border-transparent text-zinc-400 hover:text-zinc-200"
+              }`}
           >
             Link Existing Remote
           </button>
@@ -483,11 +481,10 @@ export function PublishGitHubModal({
                 <button
                   type="button"
                   onClick={() => setIsPrivate(true)}
-                  className={`flex items-center gap-2 p-2.5 rounded-lg border text-left cursor-pointer transition-colors ${
-                    isPrivate
-                      ? "bg-white/10 border-white/25 text-white"
-                      : "bg-[#121212] border-white/10 text-zinc-400 hover:text-zinc-200"
-                  }`}
+                  className={`flex items-center gap-2 p-2.5 rounded-lg border text-left cursor-pointer transition-colors ${isPrivate
+                    ? "bg-white/10 border-white/25 text-white"
+                    : "bg-[#121212] border-white/10 text-zinc-400 hover:text-zinc-200"
+                    }`}
                 >
                   <Lock className="w-3.5 h-3.5 shrink-0" />
                   <div>
@@ -498,11 +495,10 @@ export function PublishGitHubModal({
                 <button
                   type="button"
                   onClick={() => setIsPrivate(false)}
-                  className={`flex items-center gap-2 p-2.5 rounded-lg border text-left cursor-pointer transition-colors ${
-                    !isPrivate
-                      ? "bg-white/10 border-white/25 text-white"
-                      : "bg-[#121212] border-white/10 text-zinc-400 hover:text-zinc-200"
-                  }`}
+                  className={`flex items-center gap-2 p-2.5 rounded-lg border text-left cursor-pointer transition-colors ${!isPrivate
+                    ? "bg-white/10 border-white/25 text-white"
+                    : "bg-[#121212] border-white/10 text-zinc-400 hover:text-zinc-200"
+                    }`}
                 >
                   <Globe className="w-3.5 h-3.5 shrink-0" />
                   <div>
@@ -626,7 +622,7 @@ export function CloneGitHubModal({
       setLoadingRepos(true);
       fetchGitHubRepos(settings.githubToken)
         .then(setRepos)
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => setLoadingRepos(false));
     }
   }, [isOpen, hasToken, settings.githubToken]);
@@ -737,9 +733,8 @@ export function CloneGitHubModal({
                       key={r.id}
                       type="button"
                       onClick={() => setUrl(r.clone_url)}
-                      className={`w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 cursor-pointer ${
-                        url === r.clone_url ? "bg-white/10" : ""
-                      }`}
+                      className={`w-full px-3 py-2 text-left hover:bg-white/[0.06] flex items-center justify-between gap-2 cursor-pointer ${url === r.clone_url ? "bg-white/10" : ""
+                        }`}
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-zinc-200 truncate">

@@ -567,23 +567,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
     return "on";
   });
   const [zoomLevel, setZoomLevel] = useState<number>(100);
-  const [isLightTheme, setIsLightTheme] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("coral_theme") === "light";
-    }
-    return false;
-  });
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const syncTheme = () => {
-      setIsLightTheme(document.documentElement.getAttribute("data-theme") === "light");
-    };
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => observer.disconnect();
-  }, []);
+  const isLightTheme = false;
 
   // Overleaf-style compiler options
   const [autoCompile, setAutoCompile] = useState<boolean>(() => {
@@ -2420,7 +2404,7 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
           setGhUser(u);
           setCachedGitHubUser(u);
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [ghUser]);
 
@@ -3794,9 +3778,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
                   setShowSearchBar((v) => !v);
                   setTimeout(() => searchInputRef.current?.focus(), 60);
                 }}
-                className={`w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
-                  showSearchBar ? "bg-white/10 text-white" : "text-zinc-400 hover:text-white hover:bg-white/10"
-                }`}
+                className={`w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer ${showSearchBar ? "bg-white/10 text-white" : "text-zinc-400 hover:text-white hover:bg-white/10"
+                  }`}
                 title="Find / Replace (toggle)"
               >
                 <Search className="w-3.5 h-3.5" />
@@ -3858,9 +3841,8 @@ export default function ProjectEditor({ project, onBack }: ProjectEditorProps) {
               {/* Toggle Replace */}
               <button
                 onClick={() => setShowReplaceRow((v) => !v)}
-                className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                  showReplaceRow ? "text-white bg-white/10" : "text-zinc-500 hover:text-white hover:bg-white/10"
-                }`}
+                className={`w-5 h-5 rounded flex items-center justify-center transition-colors cursor-pointer shrink-0 ${showReplaceRow ? "text-white bg-white/10" : "text-zinc-500 hover:text-white hover:bg-white/10"
+                  }`}
                 title="Toggle Replace"
               >
                 <ChevronRight className={`w-3 h-3 transition-transform ${showReplaceRow ? "rotate-90" : ""}`} />
